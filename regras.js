@@ -1,0 +1,684 @@
+/* Regras da conferência. Lógica pura: não toca na tela, na rede nem no armazenamento.
+   Porte de .claude/skills/pagamentos-txt/converte.py, mais o aviso de contas em sequência. */
+(function (raiz, fabrica) {
+  "use strict";
+  if (typeof module === "object" && module.exports) module.exports = fabrica();
+  else raiz.Regras = fabrica();
+})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+  "use strict";
+
+  const CAMPOS = [
+    { id: "data", nome: "Data do pagamento", obrigatorio: true },
+    { id: "debito", nome: "Conta débito", obrigatorio: true },
+    { id: "valor", nome: "Valor", obrigatorio: true },
+    { id: "fornecedor", nome: "Fornecedor", obrigatorio: true },
+    { id: "historico", nome: "Histórico", obrigatorio: true },
+    { id: "numero", nome: "Número do lançamento", obrigatorio: false },
+    { id: "credito", nome: "Conta crédito", obrigatorio: false },
+    { id: "codHistorico", nome: "Código do histórico", obrigatorio: false },
+    { id: "de", nome: "Palavra de ligação (\"de\")", obrigatorio: false }
+  ];
+  const MODELO_DA_CASA = { numero: 0, data: 1, debito: 2, credito: 3, valor: 4, codHistorico: 5, fornecedor: 6, de: 7, historico: 8 };
+
+  // ---------- Leitura de células ----------
+
+  const ehData = v => v !== null && typeof v === "object";
+  const dois = n => String(n).padStart(2, "0");
+
+  /** Número inteiro vira texto sem ".0"; data vira dd/mm/aaaa. */
+  function texto(v) {
+    if (v === null || v === undefined) return "";
+    if (ehData(v)) return `${dois(v.dia)}/${dois(v.mes)}/${v.ano}`;
+    return String(v);
+  }
+  const inteiro = v => texto(v).trim();
+
+  /** Só para comparar títulos de coluna. */
+  function normal(v) {
+    return texto(v).normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+      .replace(/[^a-z0-9]+/g, " ").trim();
+  }
+
+  function dataValida(ano, mes, dia) {
+    if (ano < 1 || mes < 1 || mes > 12 || dia < 1) return null;
+    const bissexto = (ano % 4 === 0 && ano % 100 !== 0) || ano % 400 === 0;
+    const dias = [31, bissexto ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mes - 1];
+    return dia <= dias ? { ano, mes, dia } : null;
+  }
+
+  /** Número de série do Excel para dia do calendário, sem passar pelo fuso do computador. */
+  function dataDoExcel(serie, base1904) {
+    let n = Math.floor(serie);
+    if (base1904) n += 1462;
+    if (n < 1 || n === 60 || n > 2958465) return null; // 60 é o 29/02/1900, que não existiu
+    const d = new Date((n - (n > 60 ? 25569 : 25568)) * 86400000);
+    return { ano: d.getUTCFullYear(), mes: d.getUTCMonth() + 1, dia: d.getUTCDate() };
+  }
+
+  function leData(v) {
+    if (ehData(v)) return dataValida(v.ano, v.mes, v.dia);
+    const s = inteiro(v);
+    let m;
+    if ((m = /^(\d{1,2})\/(\d{1,2})\/(\d{4}|\d{2})$/.exec(s))) {
+      let ano = +m[3];
+      if (m[3].length === 2) ano += ano < 69 ? 2000 : 1900;
+      return dataValida(ano, +m[2], +m[1]);
+    }
+    if ((m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s)) || (m = /^(\d{4})(\d{2})(\d{2})$/.exec(s))) {
+      return dataValida(+m[1], +m[2], +m[3]);
+    }
+    return null;
+  }
+
+  const ERRO_EXCEL = /^#(N\/D|N\/A|REF!|VALOR!|VALUE!|NOME\?|NAME\?|DIV\/0!|NULO!|NULL!|NÚM!|NUM!|ERRO!)$/i;
+  const erroExcel = v => typeof v === "string" && ERRO_EXCEL.test(v.trim());
+
+  /** Devolve centavos inteiros, ou null se o valor for ilegível ou ambíguo. */
+  function leValor(v) {
+    if (ehData(v) || v === null || v === undefined || typeof v === "boolean") return null;
+    let s = String(v);
+    if (typeof v === "string") {
+      s = s.replace(/R\$/g, "").replace(/\u00a0/g, "").trim();
+      // Só o formato brasileiro ou o de sistema (1234.56); "1.234" e "1,230.00" podem ser duas coisas
+      if (/^[+-]?(\d+|\d{1,3}(\.\d{3})+)?,\d{0,2}$/.test(s) && /\d/.test(s)) s = s.replace(/\./g, "").replace(",", ".");
+      else if (!/^[+-]?\d+(\.\d{1,2})?$/.test(s)) return null;
+    }
+    const m = /^([+-]?)(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/i.exec(s);
+    if (!m || !(m[2] || m[3])) return null;
+    let casas = (m[3] || "").length - Number(m[4] || 0);
+    let digitos = BigInt((m[2] || "") + (m[3] || ""));
+    if (casas > 400 || casas < -30) return null;
+    if (casas < 5) { digitos *= 10n ** BigInt(5 - casas); casas = 5; }
+    const porCentavo = 10n ** BigInt(casas - 2);
+    let centavos = digitos / porCentavo;
+    const resto = digitos % porCentavo;
+    if (resto * 2n > porCentavo) centavos += 1n;
+    // Folga só para o ruído de ponto flutuante das fórmulas: menos de 0,00001 real
+    const dif = digitos - centavos * porCentavo;
+    if ((dif < 0n ? -dif : dif) >= 10n ** BigInt(casas - 5)) return null;
+    const n = Number(centavos);
+    return Number.isSafeInteger(n) ? (m[1] === "-" ? 0 - n : n) : null;
+  }
+
+  function formataReais(centavos) {
+    const n = Math.abs(centavos);
+    const reais = String(Math.floor(n / 100)).replace(/\B(?=(\d{3})+$)/g, ".");
+    return `${centavos < 0 ? "-" : ""}${reais},${dois(n % 100)}`;
+  }
+
+  // ---------- Leitura de arquivos ----------
+
+  function decodifica(bytes) {
+    if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder("utf-16le").decode(bytes);
+    try {
+      return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch (e) {
+      return new TextDecoder("windows-1252").decode(bytes);
+    }
+  }
+
+  function leCsv(conteudo) {
+    const conta = c => conteudo.split(c).length - 1;
+    const sep = conta("\t") > Math.max(conta(";"), conta(",")) ? "\t" : conta(";") >= conta(",") ? ";" : ",";
+    const linhas = [];
+    let linha = [], celula = "", aspas = false, inicioAspas = 0, vazia = true;
+    const fechaCelula = () => { linha.push(celula); celula = ""; vazia = true; };
+    const fechaLinha = () => { fechaCelula(); linhas.push(linha); linha = []; };
+    for (let i = 0; i < conteudo.length; i++) {
+      const c = conteudo[i];
+      if (aspas) {
+        if (c !== '"') celula += c;
+        else if (conteudo[i + 1] === '"') { celula += '"'; i++; }
+        else aspas = false;
+      } else if (c === '"' && vazia) { aspas = true; vazia = false; inicioAspas = linhas.length + 1; }
+      else if (c === sep) fechaCelula();
+      else if (c === "\n" || c === "\r") {
+        if (c === "\r" && conteudo[i + 1] === "\n") i++;
+        fechaLinha();
+      } else { celula += c; vazia = false; }
+    }
+    if (aspas) throw new Error(`O arquivo tem aspas abertas e não fechadas na linha ${inicioAspas}. Corrija essa linha e tente de novo.`);
+    if (celula || linha.length) fechaLinha();
+    return linhas;
+  }
+
+  const semVazias = linhas => linhas.filter(l => l.c.some(c => texto(c).trim()));
+
+  function abaDoExcel(aba, base1904, XLSX) {
+    const porLinha = new Map();
+    for (const endereco of Object.keys(aba)) {
+      if (endereco[0] === "!") continue;
+      const cel = aba[endereco];
+      let v = cel.v;
+      if (v === undefined || v === null || cel.t === "z") continue;
+      if (cel.t === "e") v = erroExcel(cel.w) ? cel.w : "#ERRO!";
+      else if (v instanceof Date) v = { ano: v.getUTCFullYear(), mes: v.getUTCMonth() + 1, dia: v.getUTCDate() };
+      else if (cel.t === "n" && cel.z && XLSX.SSF.is_date(cel.z)) v = dataDoExcel(v, base1904) || v;
+      const { r, c } = XLSX.utils.decode_cell(endereco);
+      if (!porLinha.has(r)) porLinha.set(r, []);
+      porLinha.get(r)[c] = v;
+    }
+    return semVazias([...porLinha].sort((a, b) => a[0] - b[0])
+      .map(([r, c]) => ({ n: r + 1, c: Array.from(c, x => (x === undefined ? "" : x)) })));
+  }
+
+  /** Devolve [{ nome, linhas: [{ n: linha na planilha, c: [células] }] }], só abas com conteúdo. */
+  function leArquivo(bytes, nomeArquivo, XLSX) {
+    const tipo = (/\.([^.]+)$/.exec(nomeArquivo) || ["", ""])[1].toLowerCase();
+    if (!["xls", "xlsx", "xlsm", "csv"].includes(tipo)) {
+      throw new Error("Tipo de arquivo não aceito. Use .xls, .xlsx ou .csv.");
+    }
+    if (!bytes.length) throw new Error("O arquivo está vazio.");
+    const comeca = (...b) => b.every((x, i) => bytes[i] === x);
+    const excel = comeca(0xd0, 0xcf, 0x11, 0xe0) || comeca(0x50, 0x4b, 0x03, 0x04);
+    let abas;
+    if (excel) {
+      let livro;
+      try {
+        livro = XLSX.read(bytes, { type: "array", cellNF: true, cellDates: false, cellHTML: false, cellFormula: false });
+      } catch (e) {
+        if (/password|encrypt/i.test(e.message)) throw new Error("O arquivo tem senha. Salve uma cópia sem senha e tente de novo.");
+        throw new Error("Não foi possível ler o arquivo. Abra no Excel, salve de novo como .xlsx e tente outra vez.");
+      }
+      const info = livro.Workbook || {};
+      const base1904 = Boolean(info.WBProps && info.WBProps.date1904);
+      abas = livro.SheetNames.map((nome, i) => ({
+        nome: nome + (info.Sheets && info.Sheets[i] && info.Sheets[i].Hidden ? " (oculta)" : ""),
+        linhas: abaDoExcel(livro.Sheets[nome] || {}, base1904, XLSX)
+      }));
+    } else if (tipo === "csv") {
+      abas = [{ nome: "CSV", linhas: semVazias(leCsv(decodifica(bytes)).map((c, i) => ({ n: i + 1, c }))) }];
+    } else {
+      // Muitos sistemas exportam página da web com nome .xls; datas e valores seriam lidos errado
+      throw new Error("Este arquivo tem nome de Excel, mas o conteúdo não é de Excel. Abra no Excel, use Salvar como .xlsx e tente de novo.");
+    }
+    abas = abas.filter(a => a.linhas.length);
+    if (!abas.length) throw new Error("O arquivo não tem nenhuma linha preenchida.");
+    return abas;
+  }
+
+  // ---------- Plano de contas ----------
+
+  const TITULOS_PLANO = {
+    codigo: ["codigo reduzido", "cod reduzido", "conta reduzida", "reduzido", "codigo", "cod"],
+    classificacao: ["classificacao", "classificacao contabil", "conta contabil", "estrutura"],
+    nome: ["nome", "nome da conta", "descricao", "descricao da conta"],
+    t: ["t", "tipo", "totalizadora", "tipo da conta", "sintetica analitica"]
+  };
+
+  function lePlano(abas) {
+    for (const aba of abas) {
+      for (let i = 0; i < Math.min(aba.linhas.length, 40); i++) {
+        const titulos = aba.linhas[i].c.map(normal);
+        const col = {};
+        for (const campo of Object.keys(TITULOS_PLANO)) {
+          const achado = TITULOS_PLANO[campo].find(t => titulos.includes(t));
+          col[campo] = achado === undefined ? -1 : titulos.indexOf(achado);
+        }
+        if (col.codigo >= 0 && col.classificacao >= 0 && col.nome >= 0) {
+          return montaPlano(aba.linhas.slice(i + 1), col, aba.linhas.slice(0, i));
+        }
+      }
+    }
+    throw new Error("Não encontramos os títulos Código, Classificação e Nome. Confira se este é o plano de contas exportado do sistema contábil.");
+  }
+
+  // Alguns sistemas exportam o nome da conta na codificação do DOS dentro de um arquivo do Windows:
+  // "Veículos" chega como "Ve¡culos". Aqui, letra lida errado -> letra certa.
+  const DO_DOS = { "\u00a0": "á", "‚": "é", "¡": "í", "¢": "ó", "£": "ú", "ƒ": "â", "ˆ": "ê", "“": "ô", "Æ": "ã", "ä": "õ", "‡": "ç", "…": "à",
+    "µ": "Á", "\u0090": "É", "Ö": "Í", "à": "Ó", "é": "Ú", "¶": "Â", "Ò": "Ê", "â": "Ô", "Ç": "Ã", "å": "Õ", "€": "Ç" };
+  const SO_DO_DOS = /[‚¡¢£ƒˆ“Æä‡…µ\u0090Ö¶Òå€]|[A-Z][àéâ][A-Z]/;
+
+  function corrigeNomes(lista) {
+    if (lista.some(c => /[¡¢ƒ]/.test(c.nome))) {
+      for (const c of lista) if (SO_DO_DOS.test(c.nome)) c.nome = c.nome.replace(/[^\x00-\x7f]/g, x => DO_DOS[x] || x);
+    }
+    for (const c of lista) c.nome = c.nome.replace(/\s+/g, " ");
+  }
+
+  function montaPlano(linhas, col, antes) {
+    const contas = new Map();
+    let repetidos = 0, incompletas = 0;
+    for (const { c } of linhas) {
+      const codigo = inteiro(c[col.codigo]), classificacao = inteiro(c[col.classificacao]), nome = inteiro(c[col.nome]);
+      if (!codigo) { incompletas++; continue; }
+      if (contas.has(codigo)) repetidos++;
+      const marca = col.t < 0 ? "" : normal(c[col.t]);
+      contas.set(codigo, { codigo, classificacao, nome, totalizadora: ["t", "s", "sintetica", "totalizadora"].includes(marca) });
+    }
+    if (!contas.size) throw new Error("O plano de contas não tem nenhuma conta com código.");
+    const lista = [...contas.values()];
+    if (!lista.some(c => c.totalizadora)) deduzTotalizadoras(lista);
+    corrigeNomes(lista);
+    // "Consulta do plano de contas 123 - EMPRESA" vira sugestão de nome
+    const titulo = antes.map(l => l.c.map(inteiro).filter(Boolean).join(" ")).find(t => /plano de contas/i.test(t)) || "";
+    const nomeSugerido = titulo.replace(/^.*plano de contas\s*(\d+\s*)?-?\s*/i, "").trim().slice(0, 80);
+    return { contas: lista, totalizadoras: lista.filter(c => c.totalizadora).length, repetidos, incompletas, nomeSugerido };
+  }
+
+  /** Sem a coluna T: é totalizadora a conta que tem filhas ou que está nos níveis de cima. */
+  function deduzTotalizadoras(lista) {
+    if (!lista.some(c => c.classificacao.includes("."))) { deduzPorPrefixo(lista); return; }
+    const pais = new Set();
+    let maisFundo = 0;
+    for (const { classificacao } of lista) {
+      const partes = classificacao.split(".");
+      maisFundo = Math.max(maisFundo, partes.length - 1);
+      for (let n = 1; n < partes.length; n++) pais.add(partes.slice(0, n).join("."));
+    }
+    for (const c of lista) {
+      const pontos = c.classificacao.split(".").length - 1;
+      // A regra dos níveis só vale em plano de 5 níveis, como os que a contabilidade exporta
+      c.totalizadora = pais.has(c.classificacao) || (maisFundo >= 4 && pontos < 3);
+    }
+  }
+
+  /** Classificação sem pontos (1, 101, 10101): só deduz se a numeração for mesmo em níveis. */
+  function deduzPorPrefixo(lista) {
+    const classes = new Set(lista.map(c => c.classificacao));
+    const niveis = [...new Set([...classes].map(c => c.length))].sort((a, b) => a - b);
+    const pais = new Set();
+    // Numeração corrida (1, 2, ... 120) também tem prefixos; por isso as três travas
+    if (niveis.length < 3 || lista.every(c => c.classificacao === c.codigo)) return;
+    for (const c of classes) {
+      if (!/^\d+$/.test(c)) return;
+      const nivel = niveis.indexOf(c.length);
+      if (!nivel) continue;
+      const pai = c.slice(0, niveis[nivel - 1]);
+      if (!classes.has(pai) || /^0+$/.test(c.slice(pai.length))) return;
+      pais.add(pai);
+    }
+    for (const c of lista) c.totalizadora = pais.has(c.classificacao);
+  }
+
+  // ---------- Colunas da planilha ----------
+
+  const TITULOS = {
+    data: ["data do pagamento", "data de pagamento", "data pagamento", "data pagto", "data pgto", "dt pagamento", "dt pagto", "pago em", "data da baixa", "vencimento", "data de vencimento", "data vencimento", "data", "pagamento"],
+    debito: ["conta debito", "conta de debito", "conta a debito", "debito", "cta debito", "conta deb", "deb"],
+    credito: ["conta credito", "conta de credito", "conta a credito", "credito", "cta credito", "conta cred", "cred"],
+    valor: ["valor pago", "valor do pagamento", "pago", "valor", "valor total", "valor r", "vlr", "total"],
+    codHistorico: ["codigo do historico", "codigo historico", "cod do historico", "cod historico", "cod hist", "historico numero", "numero do historico", "historico padrao"],
+    fornecedor: ["fornecedor", "nome do fornecedor", "favorecido", "beneficiario", "razao social", "nome"],
+    historico: ["historico", "complemento do historico", "complemento", "descricao", "observacao"],
+    numero: ["numero do lancamento", "n do lancamento", "no do lancamento", "lancamento", "numero", "num", "no", "n", "item"],
+    de: ["de"]
+  };
+
+  function pareceCabecalho(linha) {
+    return linha.c.every(c => !ehData(c) && typeof c !== "number" && !(inteiro(c) && (leData(c) || leValor(c) !== null)));
+  }
+
+  function porTitulo(celulas) {
+    const titulos = celulas.map(normal), mapa = {}, usadas = new Set();
+    for (const campo of Object.keys(TITULOS)) {
+      for (const t of TITULOS[campo]) {
+        const i = titulos.findIndex((x, k) => x === t && !usadas.has(k));
+        if (i >= 0) { mapa[campo] = i; usadas.add(i); break; }
+      }
+    }
+    return mapa;
+  }
+
+  function ehModeloDaCasa(celulas) {
+    const t = Array.from({ length: Math.max(9, celulas.length) }, (_, i) => normal(celulas[i]));
+    return t[1].includes("vencimento") && t[4] === "pago" && t[6] === "fornecedor" && t[8] === "historico" &&
+      [0, 2, 3, 5, 7].every(i => !t[i]);
+  }
+
+  function pareceDadosDaCasa(linhas) {
+    const amostra = linhas.slice(0, 5);
+    return amostra.length > 0 && amostra.every(({ c }) => c.length >= 7 && leData(c[1]) && leValor(c[4]) !== null &&
+      [0, 2, 3, 5].every(i => /^\d+$/.test(inteiro(c[i]))) && inteiro(c[6]) && !/^\d+$/.test(inteiro(c[6])));
+  }
+
+  /** Índice (em linhas) do cabeçalho, ou -1. */
+  function achaCabecalho(linhas) {
+    let melhor = -1, pontos = 1;
+    linhas.slice(0, 20).forEach((l, i) => {
+      if (!pareceCabecalho(l)) return;
+      const mapa = porTitulo(l.c);
+      const n = Object.keys(mapa).filter(k => k !== "de").length;
+      if (n > pontos) { pontos = n; melhor = i; }
+    });
+    return melhor;
+  }
+
+  function sugereColunas(linhas, cabecalho) {
+    if (cabecalho >= 0) {
+      const c = linhas[cabecalho].c;
+      return ehModeloDaCasa(c) ? { ...MODELO_DA_CASA } : porTitulo(c);
+    }
+    return pareceDadosDaCasa(linhas) ? { ...MODELO_DA_CASA } : {};
+  }
+
+  /** Impressão digital dos títulos: serve para saber se o modelo mudou, sem guardar o texto. */
+  function assinatura(linhas, cabecalho) {
+    const s = cabecalho < 0 ? "sem cabecalho " + Math.max(...linhas.map(l => l.c.length)) : linhas[cabecalho].c.map(normal).join("|");
+    let h = 2166136261;
+    for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619) >>> 0;
+    return h.toString(36);
+  }
+
+  function letraColuna(i) {
+    let s = "";
+    for (i++; i > 0; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + (i - 1) % 26) + s;
+    return s;
+  }
+
+  function validaMapa(mapa) {
+    const problemas = [];
+    const faltam = CAMPOS.filter(c => c.obrigatorio && !(mapa[c.id] >= 0)).map(c => c.nome);
+    if (faltam.length) problemas.push("Falta indicar: " + faltam.join(", ") + ".");
+    const vistos = new Map();
+    for (const c of CAMPOS) {
+      if (!(mapa[c.id] >= 0)) continue;
+      const i = mapa[c.id];
+      if (vistos.has(i)) problemas.push(`A coluna ${letraColuna(i)} foi escolhida para "${vistos.get(i)}" e para "${c.nome}".`);
+      else vistos.set(i, c.nome);
+    }
+    return problemas;
+  }
+
+  // ---------- Conferência ----------
+
+  /** Sem acento, ponto, vírgula ou quebra de linha, que atrapalham a importação. */
+  function limpa(v) {
+    return texto(v).replace(/[\r\n\t\u00a0]/g, " ").replace(/[–—]/g, "-").replace(/\./g, "").replace(/,/g, " ")
+      .normalize("NFKD").replace(/[^\x00-\x7f]/g, "");
+  }
+  /** Para comparar textos: sem acento, minúsculas e espaços únicos. */
+  const chave = limpo => limpo.toLowerCase().replace(/\s+/g, " ").trim();
+  const chaveHistorico = limpo => chave(limpo).replace(/[\s-]*parcela \(.*?\)/g, "").trim();
+  const chaveData = d => `${d.ano}${dois(d.mes)}${dois(d.dia)}`;
+
+  const nomesDeConta = { debito: "débito", credito: "crédito" };
+  const TIPOS = {
+    "erro-excel": ["Célula com erro do Excel", "A fórmula dessa célula falhou. Corrija a fórmula ou digite o valor no lugar dela."],
+    "linha-solta": ["Linha sem data, conta e fornecedor", "Não contamos como lançamento. Se for uma linha de total ou de anotação, apague-a da planilha. Se for um pagamento, complete os dados."],
+    numero: ["Número do lançamento ausente ou inválido", "Preencha a coluna do número só com algarismos."],
+    "numero-repetido": ["Número do lançamento repetido", "Cada lançamento precisa de um número só dele. Renumere os repetidos."],
+    data: ["Data que não dá para ler", "Escreva a data como dd/mm/aaaa ou formate a célula como data. Enquanto isso, a linha fica fora do total."],
+    valor: ["Valor que não dá para ler", "Digite só o valor em reais, com vírgula e até duas casas, como 1.234,56. Valores como 1.234 ou 1,230.00 são recusados porque podem ser lidos de dois jeitos. Enquanto isso, a linha fica fora do total."],
+    "valor-zero": ["Valor zerado ou negativo", "Pagamento precisa ter valor maior que zero. Confira o valor no comprovante."],
+    codHistorico: ["Código do histórico ausente ou inválido", "Preencha o código do histórico só com algarismos."],
+    fornecedor: ["Fornecedor vazio", "Preencha o nome do fornecedor."],
+    "historico-vazio": ["Histórico vazio", "Escreva do que se trata o pagamento, para a contabilidade conseguir classificar."],
+    meses: ["Datas em mais de um mês", "Confira se estes pagamentos são mesmo deste fechamento. A lista mostra os que estão fora do mês com mais lançamentos."]
+  };
+  for (const k of ["debito", "credito"]) {
+    const n = nomesDeConta[k];
+    TIPOS[k + "-vazia"] = [`Conta ${n} vazia`, "Preencha com o código da conta no plano de contas."];
+    TIPOS[k + "-inexistente"] = [`Conta ${n} não existe no plano`, "Confira o código no plano de contas. Se a conta for nova, carregue o plano atualizado."];
+    TIPOS[k + "-totalizadora"] = [`Conta ${n} é totalizadora`, "Conta totalizadora só soma outras e não recebe lançamento. Escolha a conta de detalhe dentro dela."];
+  }
+
+  /**
+   * linhas: [{ n, c }] só com dados (sem cabeçalho). mapa: campo -> índice da coluna. contas: lista do plano.
+   */
+  function confere(linhas, mapa, contas) {
+    const plano = new Map(contas.map(c => [c.codigo, c]));
+    const semZeros = new Map(); // código sem zeros à esquerda -> códigos do plano
+    for (const c of plano.keys()) {
+      const k = c.replace(/^0+(?=\d)/, "");
+      if (/^\d+$/.test(c)) semZeros.set(k, [...(semZeros.get(k) || []), c]);
+    }
+    /** Código exato ou, se não houver, o único do plano que só difere nos zeros à esquerda. */
+    const achaConta = conta => {
+      if (plano.has(conta) || !/^\d+$/.test(conta)) return conta;
+      const iguais = semZeros.get(conta.replace(/^0+(?=\d)/, "")) || [];
+      return iguais.length === 1 ? iguais[0] : conta;
+    };
+    const tem = campo => mapa[campo] >= 0;
+    const problemas = [], porTipo = new Map(), registros = [];
+    let soltas = 0;
+    const nomeConta = c => (plano.has(c) ? plano.get(c).nome : c && !erroExcel(c) ? "não existe no plano" : "");
+    const item = (r, qual, detalhe) => {
+      const conta = qual === "credito" ? r.credito : r.debito;
+      return { linha: r.linha, numero: r.numero, data: r.data ? texto(r.data) : r.dataTexto, fornecedor: r.fornecedor,
+        valor: r.centavos === null ? r.valorTexto : formataReais(r.centavos), conta, contaNome: nomeConta(conta), historico: r.historico, detalhe: detalhe || "" };
+    };
+    // Um item por linha; os itens do mesmo tipo ficam no mesmo grupo
+    const aponta = (nivel, tipo, r, qual, detalhe) => {
+      let g = porTipo.get(tipo);
+      if (!g) {
+        g = { nivel, tipo, titulo: TIPOS[tipo][0], fazer: TIPOS[tipo][1], explica: "", itens: [], quantidade: 0 };
+        porTipo.set(tipo, g);
+        problemas.push(g);
+      }
+      g.itens.push(item(r, qual, detalhe));
+      g.quantidade++;
+    };
+
+    for (const { n, c } of linhas) {
+      const cel = campo => (tem(campo) && c[mapa[campo]] !== undefined ? c[mapa[campo]] : "");
+      const num = inteiro(cel("numero"));
+      const r = {
+        linha: n, numero: num ? num.padStart(4, "0") : "", data: leData(cel("data")), centavos: leValor(cel("valor")),
+        debito: achaConta(inteiro(cel("debito"))), credito: achaConta(inteiro(cel("credito"))), codHistorico: inteiro(cel("codHistorico")),
+        fornecedor: inteiro(cel("fornecedor")), historico: inteiro(cel("historico")),
+        dataTexto: inteiro(cel("data")), valorTexto: typeof cel("valor") === "number" ? String(cel("valor")).replace(".", ",") : inteiro(cel("valor")),
+        fornLimpo: limpa(cel("fornecedor")), deLimpo: limpa(cel("de")), histLimpo: limpa(cel("historico"))
+      };
+      if (!r.dataTexto && !r.debito && !r.fornecedor) { soltas++; aponta("erro", "linha-solta", r); continue; }
+      registros.push(r);
+      const comErro = CAMPOS.filter(x => erroExcel(cel(x.id)));
+      const ruim = campo => comErro.some(x => x.id === campo);
+      if (comErro.length) aponta("erro", "erro-excel", r, null, comErro.map(x => `${x.nome}: ${inteiro(cel(x.id))}`).join("; "));
+      r.numeroRuim = ruim("numero");
+      // O que é erro do Excel não serve para comparar lançamentos
+      r.chaveHist = ruim("historico") || ruim("debito") ? "" : chaveHistorico(r.histLimpo);
+      if (tem("numero") && !ruim("numero") && !/^\d+$/.test(r.numero)) aponta("erro", "numero", r);
+      if (!r.data && !ruim("data")) {
+        const serie = typeof cel("data") === "number" && dataDoExcel(cel("data"), false);
+        aponta("erro", "data", r, null, !r.dataTexto ? "Célula vazia" : serie ? `Está como número: ${r.dataTexto}` : `Está escrito: ${r.dataTexto}`);
+      }
+      if (ruim("valor")) { /* já apontado */ }
+      else if (r.centavos === null) {
+        aponta("erro", "valor", r, null, !r.valorTexto ? "Célula vazia" : typeof cel("valor") === "number"
+          ? `${r.valorTexto} tem mais de duas casas decimais; use ARRED(valor;2) no Excel` : `Está escrito: ${r.valorTexto}`);
+      }
+      else if (r.centavos <= 0) aponta("erro", "valor-zero", r);
+      if (tem("codHistorico") && !ruim("codHistorico") && !/^\d+$/.test(r.codHistorico)) aponta("erro", "codHistorico", r);
+      if (!r.fornecedor) aponta("erro", "fornecedor", r);
+      for (const qual of ["debito", "credito"]) {
+        if (!tem(qual) || ruim(qual)) continue;
+        const conta = r[qual];
+        if (!conta) aponta("erro", qual + "-vazia", r, qual);
+        else if (!plano.has(conta)) aponta("erro", qual + "-inexistente", r, qual);
+        else if (plano.get(conta).totalizadora) aponta("erro", qual + "-totalizadora", r, qual);
+      }
+      if (!r.historico) aponta("aviso", "historico-vazio", r);
+    }
+
+    const legiveis = registros.filter(r => r.data && r.centavos !== null);
+    const total = legiveis.reduce((s, r) => s + r.centavos, 0);
+    const agrupa = (lista, chave) => {
+      const m = new Map();
+      for (const r of lista) { const k = chave(r); if (!m.has(k)) m.set(k, []); m.get(k).push(r); }
+      return m;
+    };
+
+    if (tem("numero")) {
+      for (const [numero, rs] of agrupa(registros.filter(r => r.numero && !r.numeroRuim), r => r.numero)) {
+        if (rs.length > 1) rs.forEach(r => aponta("erro", "numero-repetido", r, null, `O número ${numero} aparece ${rs.length} vezes`));
+      }
+      const g = porTipo.get("numero-repetido");
+      if (g) g.quantidade = new Set(g.itens.map(i => i.numero)).size;
+    }
+
+    // Avisos que falam de um conjunto de lançamentos contam como um só
+    const avisaGrupo = (tipo, titulo, explica, fazer, itens) =>
+      problemas.push({ nivel: "aviso", tipo, titulo, explica, fazer, itens, quantidade: 1 });
+
+    const meses = [...agrupa(legiveis, r => `${dois(r.data.mes)}/${r.data.ano}`)];
+    if (meses.length > 1) {
+      const principal = meses.reduce((a, b) => (b[1].length > a[1].length ? b : a))[0];
+      avisaGrupo("meses", TIPOS.meses[0], meses.map(([m, rs]) => `${m}: ${plural(rs.length, "lançamento", "lançamentos")}`).join("; ") + ".",
+        TIPOS.meses[1], meses.filter(([m]) => m !== principal).flatMap(([, rs]) => rs).map(r => item(r)));
+    }
+
+    const iguais = agrupa(legiveis, r => [chaveData(r.data), r.debito, r.credito, r.centavos, chave(r.fornLimpo), chave(r.histLimpo)].join("\u0001"));
+    for (const rs of iguais.values()) {
+      if (rs.length < 2) continue;
+      avisaGrupo("identicos", `${rs.length} lançamentos idênticos: ${rs[0].fornecedor || "sem fornecedor"}, R$ ${formataReais(rs[0].centavos)}`,
+        "Mesma data, conta, valor, fornecedor e histórico. Pode ser pagamento repetido na planilha ou cobranças iguais de verdade.",
+        `Compare com o extrato. Se o pagamento saiu mesmo ${rs.length} vezes, está certo e não precisa mudar nada.`, rs.map(r => item(r)));
+    }
+
+    // Na sequência suspeita valem todas as linhas, mesmo as de data ou valor ilegível
+    for (const rs of agrupa(registros.filter(r => r.chaveHist), r => r.chaveHist).values()) {
+      const porConta = agrupa(rs, r => r.debito);
+      if (porConta.size < 2) continue;
+      const titulo = rs[0].historico;
+      const sequencias = achaSequencias(rs);
+      if (!sequencias.length) {
+        avisaGrupo("historico-contas", `Mesmo histórico em contas diferentes: "${titulo}"`,
+          [...porConta].map(([c, l]) => `${c ? `${c} ${nomeConta(c)}` : "sem conta"}: ${plural(l.length, "lançamento", "lançamentos")}`).join("; ") + ".",
+          "Veja se a mesma despesa deveria ir sempre para a mesma conta. Se os casos forem diferentes de verdade, está certo.", rs.map(r => item(r)));
+        continue;
+      }
+      const naSequencia = new Set(sequencias.flat());
+      const fora = rs.filter(r => !naSequencia.has(r));
+      const contasDe = l => [...new Set(l.map(r => r.debito))];
+      const primeiras = [...new Set(sequencias.map(s => s[0].debito))].map(c => `${c} (${nomeConta(c)})`);
+      avisaGrupo("sequencia", `Contas em sequência suspeita: "${titulo}"`,
+        sequencias.map(s => { const cs = contasDe(s); return `A conta débito vai de ${cs[0]} a ${cs[cs.length - 1]}, de 1 em 1, com o mesmo histórico, em ${s.length} lançamentos.`; }).join(" ") +
+          " Isso costuma acontecer quando a célula é arrastada no Excel e o número aumenta sozinho." +
+          (fora.length ? ` O mesmo histórico também está em: ${contasDe(fora).map(c => (c ? `${c} (${nomeConta(c)})` : "sem conta")).join(", ")}.` : ""),
+        `A conta provável é a primeira: ${primeiras.join(" ou ")}. Confirme com quem preencheu antes de corrigir; nada foi alterado.`,
+        rs.map(r => item(r, null, naSequencia.has(r) ? "" : "Fora da sequência")));
+      const g = porTipo.get("debito-inexistente");
+      if (g) {
+        const ls = new Set([...naSequencia].map(r => r.linha));
+        g.itens.forEach(i => { if (ls.has(i.linha)) i.detalhe = "Veja o aviso de contas em sequência"; });
+      }
+    }
+
+    if (!registros.length) {
+      problemas.push({ nivel: "erro", tipo: "vazio", titulo: "Nenhum lançamento encontrado", explica: "", fazer: "Confira a aba e a linha do cabeçalho escolhidas.", itens: [], quantidade: 1 });
+    }
+    problemas.sort((a, b) => (a.nivel === b.nivel ? 0 : a.nivel === "erro" ? -1 : 1));
+    const soma = nivel => problemas.filter(p => p.nivel === nivel).reduce((s, p) => s + p.quantidade, 0);
+    const ressalvas = [];
+    if (naoConferidos(mapa)) ressalvas.push(naoConferidos(mapa));
+    if (contas.length && !contas.some(c => c.totalizadora)) ressalvas.push(SEM_TOTALIZADORAS);
+    if (soltas) ressalvas.push(`${plural(soltas, "linha sem data, conta e fornecedor não foi contada", "linhas sem data, conta e fornecedor não foram contadas")} como lançamento.`);
+    return {
+      soltas, ressalvas,
+      quantidade: registros.length, total, foraDoTotal: registros.length - legiveis.length,
+      erros: soma("erro"), avisos: soma("aviso"), problemas, registros,
+      // Metade das linhas ilegível quase sempre é coluna trocada, não erro de digitação
+      colunaSuspeita: ["data", "valor"].filter(t => porTipo.has(t) && porTipo.get(t).quantidade * 2 > registros.length),
+      planoSuspeito: registros.length > 1 && porTipo.has("debito-inexistente") && porTipo.get("debito-inexistente").quantidade * 2 > registros.length,
+      faltaParaTxt: faltam(mapa)
+    };
+  }
+
+  const SEM_TOTALIZADORAS = "Não conferimos: conta totalizadora. Este plano não mostra quais contas só somam outras, então esse erro não será apontado.";
+  const faltam = mapa => CAMPOS.filter(c => ["numero", "credito", "codHistorico"].includes(c.id) && !(mapa[c.id] >= 0)).map(c => c.nome);
+  function naoConferidos(mapa) {
+    const f = faltam(mapa);
+    return f.length ? `Não conferimos: ${f.join(", ")} (${f.length === 1 ? "coluna não indicada" : "colunas não indicadas"}).` : "";
+  }
+
+  /** Trechos em que a conta repete ou sobe 1 a cada lançamento, com 3 ou mais contas distintas. */
+  function achaSequencias(rs) {
+    const trechos = [];
+    let atual = [];
+    const fecha = () => { if (new Set(atual.map(r => r.debito)).size >= 3) trechos.push(atual); };
+    for (const r of rs) {
+      const anterior = atual[atual.length - 1];
+      const segue = anterior && /^\d{1,15}$/.test(r.debito) && /^\d{1,15}$/.test(anterior.debito) &&
+        (r.debito === anterior.debito || Number(r.debito) === Number(anterior.debito) + 1);
+      if (segue) atual.push(r);
+      else { fecha(); atual = [r]; }
+    }
+    fecha();
+    return trechos;
+  }
+
+  const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+
+  // ---------- Saídas ----------
+
+  function celulaCsv(v) {
+    let s = String(v === null || v === undefined ? "" : v);
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // o Excel executaria como fórmula
+    return /[;"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  }
+
+  function relatorioCsv(res, empresa, arquivo) {
+    const linhas = [["Tipo", "Problema", "Linha da planilha", "Número", "Data", "Fornecedor", "Valor", "Conta", "Nome da conta", "Histórico", "Detalhe", "O que fazer"]];
+    const resumo = t => linhas.push(["Resumo", t, "", "", "", "", "", "", "", "", "", ""]);
+    resumo(`Empresa: ${empresa}. Planilha: ${arquivo}.`);
+    resumo(`Lançamentos: ${res.quantidade}. Total: R$ ${formataReais(res.total)}. Erros: ${res.erros}. Avisos: ${res.avisos}.`);
+    if (res.foraDoTotal) resumo(`Total incompleto: ${plural(res.foraDoTotal, "linha ficou", "linhas ficaram")} de fora por data ou valor ilegível.`);
+    res.ressalvas.forEach(resumo);
+    for (const p of res.problemas) {
+      const tipo = p.nivel === "erro" ? "Erro" : "Aviso";
+      if (!p.itens.length) linhas.push([tipo, p.titulo, "", "", "", "", "", "", "", "", p.explica, p.fazer]);
+      for (const i of p.itens) {
+        linhas.push([tipo, p.titulo, i.linha, i.numero, i.data, i.fornecedor, i.valor, i.conta, i.contaNome, i.historico, i.detalhe || p.explica, p.fazer]);
+      }
+    }
+    return "\ufeff" + linhas.map(l => l.map(celulaCsv).join(";")).join("\r\n") + "\r\n";
+  }
+
+  function valorTxt(centavos) {
+    const n = Math.abs(centavos);
+    return (centavos < 0 ? "-" : "") + `${Math.floor(n / 100)}.${dois(n % 100)}`.replace(/0+$/, "").replace(/\.$/, "");
+  }
+
+  /** forcar só ignora erro de conferência; nunca gera arquivo sem alguma linha. A tela não usa forcar. */
+  function geraTxt(res, forcar) {
+    const motivos = [];
+    if (res.faltaParaTxt.length) motivos.push("Falta indicar a coluna: " + res.faltaParaTxt.join(", ") + ".");
+    if (!res.quantidade) motivos.push("Nenhum lançamento encontrado.");
+    if (res.soltas) motivos.push("Há linha sem data, conta e fornecedor. Apague ou complete a linha e confira de novo.");
+    if (res.foraDoTotal) motivos.push("Há linha com data ou valor que não dá para ler. Corrija e confira de novo.");
+    if (!motivos.length && res.erros && !forcar) motivos.push(`Corrija ${res.erros === 1 ? "o erro apontado" : `os ${res.erros} erros apontados`} e confira de novo.`);
+    if (motivos.length) return { motivos, conteudo: null };
+    const linhas = res.registros.map(r =>
+      `${r.numero},${chaveData(r.data)},${r.debito},${r.credito},${valorTxt(r.centavos)},${r.codHistorico},${r.fornLimpo} ${r.deLimpo || "de"} ${r.histLimpo}`);
+    return { motivos, conteudo: linhas.join("\r\n") + "\r\n\r\n" };
+  }
+
+  // ---------- Cópia dos planos (JSON) ----------
+
+  /** Aceita só o que conhece; devolve lista de empresas limpa ou lança erro em português. */
+  function validaEmpresas(lista) {
+    if (!Array.isArray(lista)) throw new Error("O arquivo não é uma cópia de planos desta página.");
+    return lista.map(validaEmpresa);
+  }
+
+  /** Para dados salvos danificados: separa o que dá para usar. boas: [{ nome, contas, original }] */
+  function aproveitaEmpresas(lista) {
+    const boas = [];
+    let perdidas = Array.isArray(lista) ? 0 : 1;
+    for (const original of Array.isArray(lista) ? lista : []) {
+      try { boas.push({ ...validaEmpresa(original), original }); } catch (e) { perdidas++; }
+    }
+    return { boas, perdidas };
+  }
+
+  function validaEmpresa(e) {
+    const nome = e && typeof e.nome === "string" ? e.nome.trim().slice(0, 80) : "";
+    if (!nome || !Array.isArray(e.contas) || !e.contas.length) throw new Error("A cópia tem uma empresa sem nome ou sem contas.");
+    const contas = e.contas.map(c => {
+      if (!Array.isArray(c) || typeof c[0] !== "string" || !c[0] || typeof c[1] !== "string" || typeof c[2] !== "string") {
+        throw new Error(`A cópia tem uma conta inválida na empresa ${nome}.`);
+      }
+      return [c[0], c[1], c[2], c[3] ? 1 : 0];
+    });
+    return { nome, contas };
+  }
+  const compacta = contas => contas.map(c => [c.codigo, c.classificacao, c.nome, c.totalizadora ? 1 : 0]);
+  const expande = contas => contas.map(c => ({ codigo: c[0], classificacao: c[1], nome: c[2], totalizadora: Boolean(c[3]) }));
+
+  return {
+    CAMPOS, MODELO_DA_CASA, texto, inteiro, normal, dataDoExcel, leData, leValor, formataReais, decodifica, leCsv, leArquivo,
+    lePlano, achaCabecalho, sugereColunas, assinatura, letraColuna, validaMapa, limpa, confere, plural,
+    celulaCsv, relatorioCsv, geraTxt, validaEmpresas, aproveitaEmpresas, naoConferidos, SEM_TOTALIZADORAS, compacta, expande
+  };
+});

@@ -1,0 +1,571 @@
+/* Tela. Todo texto vindo de arquivo entra por textContent; nunca por innerHTML. */
+(function () {
+  "use strict";
+  const R = window.Regras;
+  const $ = id => document.getElementById(id);
+  const CHAVE = "conferencia-contabil:v1";
+  const LIMITE_MB = 20;
+  const POR_VEZ = 200;
+
+  const estado = {
+    empresas: [], ativa: "", exemplo: false, planoLido: null,
+    arquivo: "", abas: null, aba: 0, cabecalho: -1, mapa: {}, lembrado: false, resultado: null, nomeEmpresa: "", filtro: "tudo"
+  };
+  let soMemoria = false; // o que está na tela é mais novo que o salvo
+  let naoGrava = false;  // gravar apagaria dados danificados sem cópia
+  let leituras = 0; // descarta leitura antiga quando a pessoa escolhe outro arquivo no meio
+
+  function el(tag, props, ...filhos) {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(props || {})) {
+      if (k === "class") e.className = v;
+      else if (k in e) e[k] = v;
+      else e.setAttribute(k, v);
+    }
+    for (const f of filhos) if (f !== null && f !== undefined) e.append(f);
+    return e;
+  }
+
+  function recado(msg, tipo) {
+    const r = $("recado");
+    r.hidden = !msg;
+    r.className = "nota" + (tipo ? " nota-" + tipo : "");
+    r.textContent = msg || "";
+    if (msg && tipo) r.scrollIntoView({ block: "nearest" });
+  }
+
+  function confirma(pergunta, acao) {
+    return new Promise(resolve => {
+      const d = $("dialogo"), antes = document.activeElement;
+      $("dialogo-texto").textContent = pergunta;
+      $("dialogo-sim").textContent = acao;
+      let resposta = false;
+      $("dialogo-sim").onclick = () => { resposta = true; d.close(); };
+      $("dialogo-nao").onclick = () => d.close();
+      d.onclose = () => { if (antes && antes.focus) antes.focus(); resolve(resposta); };
+      d.showModal();
+      $("dialogo-nao").focus();
+    });
+  }
+
+  function baixa(nome, conteudo, tipo) {
+    const url = URL.createObjectURL(new Blob([conteudo], { type: tipo }));
+    const a = el("a", { href: url, download: nome });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+
+  // ---------- Planos salvos ----------
+
+  function carrega() {
+    if (soMemoria) return;
+    let bruto;
+    try {
+      bruto = window.localStorage.getItem(CHAVE);
+    } catch (e) {
+      avisaGravacao("Este navegador não deixa salvar os planos. Você pode usar a página normalmente, mas o plano some ao fechar. Para guardar, use Exportar cópia.");
+      return;
+    }
+    if (!bruto) { estado.empresas = []; return; }
+    let d = null;
+    try { d = JSON.parse(bruto); } catch (e) { /* tratado como danificado */ }
+    const { boas, perdidas } = R.aproveitaEmpresas(d && d.empresas);
+    estado.empresas = boas.map(({ nome, contas, original }) => ({ nome, contas, mapa: mapaSalvo(original.mapa) }));
+    if (!estado.ativa && d) estado.ativa = String(d.ativa || "");
+    if (perdidas) guardaDanificado(bruto, boas.length);
+  }
+
+  /** Antes de qualquer gravação nova, preserva o conteúdo original em outra chave. */
+  function guardaDanificado(bruto, aproveitadas) {
+    try {
+      window.localStorage.setItem(CHAVE + ":danificado", bruto);
+    } catch (e) {
+      naoGrava = true;
+      avisaGravacao("Parte dos planos salvos está danificada e não há espaço para guardar uma cópia. Para não apagar nada, as mudanças de agora valem só até fechar a página. Use Exportar cópia.");
+      return;
+    }
+    recado("Parte dos planos salvos neste navegador está danificada. " +
+      (aproveitadas ? `Aproveitamos ${R.plural(aproveitadas, "empresa", "empresas")}. ` : "Nenhuma empresa pôde ser aproveitada. ") +
+      "Carregue de novo os planos que faltam ou importe uma cópia. O conteúdo original continua guardado neste navegador; não limpe os dados dele e peça ajuda ao suporte se precisar recuperar.", "erro");
+  }
+
+  function mapaSalvo(m) {
+    if (!m || typeof m.assinatura !== "string" || !Number.isInteger(m.cabecalho) || m.cabecalho < -1 || !m.colunas) return null;
+    const colunas = {};
+    for (const c of R.CAMPOS) if (Number.isInteger(m.colunas[c.id]) && m.colunas[c.id] >= 0) colunas[c.id] = m.colunas[c.id];
+    return { assinatura: m.assinatura, cabecalho: m.cabecalho, colunas };
+  }
+
+  /** Fica na tela até uma gravação dar certo; recado() não apaga. */
+  function avisaGravacao(msg) {
+    soMemoria = Boolean(msg);
+    $("aviso-gravacao").textContent = msg;
+    $("aviso-gravacao").hidden = !msg;
+  }
+
+  /** Relê antes de gravar, para não apagar o que outra aba da página salvou. */
+  function altera(muda) {
+    carrega();
+    muda();
+    if (!empresaAtiva()) estado.ativa = estado.empresas.length ? estado.empresas[0].nome : "";
+    if (naoGrava) return;
+    let antes = null;
+    try {
+      antes = window.localStorage.getItem(CHAVE);
+      window.localStorage.setItem(CHAVE, JSON.stringify({ ativa: estado.ativa, empresas: estado.empresas }));
+      avisaGravacao("");
+    } catch (e) {
+      avisaGravacao(antes
+        ? "Não foi possível gravar a última mudança neste navegador; pode ter faltado espaço. O que estava salvo antes continua salvo, sem essa mudança, que vale só até fechar a página. Para guardar tudo, use Exportar cópia."
+        : "Este navegador não deixou salvar os planos. Você pode usar a página normalmente, mas o plano some ao fechar. Para guardar, use Exportar cópia.");
+    }
+  }
+
+  const empresaAtiva = () => estado.empresas.find(e => e.nome === estado.ativa) || null;
+  const mesmoNome = (a, b) => a.toLocaleLowerCase("pt-BR") === b.toLocaleLowerCase("pt-BR");
+
+  /** Inclui ou troca o plano; as colunas lembradas da empresa continuam. */
+  function guardaEmpresa(nome, contas) {
+    const atual = estado.empresas.find(e => mesmoNome(e.nome, nome));
+    if (atual) atual.contas = contas;
+    else estado.empresas.push({ nome, contas, mapa: null });
+    estado.empresas.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+    return atual ? atual.nome : nome;
+  }
+
+  // ---------- Passo 1: plano ----------
+
+  function desenhaPassos() {
+    const ha = estado.empresas.length > 0, e = empresaAtiva();
+    $("passo-plano").hidden = $("passo-planilha").hidden = estado.exemplo;
+    $("faixa-exemplo").hidden = !estado.exemplo;
+    $("sem-plano").hidden = ha;
+    $("escolha-empresa").hidden = !ha;
+    $("info-plano").hidden = !e;
+    $("exportar").disabled = !ha;
+    $("rotulo-plano").textContent = ha ? "Carregar outro plano" : "Carregar plano de contas";
+    $("rotulo-plano").classList.toggle("principal", !ha);
+    $("empresa").replaceChildren(...estado.empresas.map(x => el("option", { value: x.nome, textContent: x.nome })));
+    if (e) {
+      $("empresa").value = e.nome;
+      const tot = e.contas.filter(c => c[3]).length;
+      $("info-plano").textContent = `${R.plural(e.contas.length, "conta", "contas")} no plano, sendo ${R.plural(tot, "totalizadora", "totalizadoras")}. ` +
+        (soMemoria ? "As últimas mudanças não foram salvas; veja o aviso no alto da página." : "Salvo neste navegador.") +
+        (tot ? "" : " " + R.SEM_TOTALIZADORAS);
+    }
+    $("arquivo-planilha").disabled = !e;
+    $("planilha-vazia").hidden = Boolean(e && estado.abas);
+    $("planilha-vazia").textContent = e ? "Escolha a planilha de contas pagas do mês." : "Carregue primeiro o plano de contas da empresa.";
+    $("colunas").hidden = !(e && estado.abas);
+    $("rotulo-planilha").textContent = estado.abas ? "Escolher outra planilha" : "Escolher planilha";
+    $("rotulo-planilha").classList.toggle("principal", !estado.abas);
+  }
+
+  function limpaResultado() {
+    estado.resultado = null;
+    $("passo-resultado").hidden = true;
+  }
+
+  async function lendo(passo, arquivo, trabalho) {
+    const vez = ++leituras;
+    recado("Lendo " + arquivo.name + "...");
+    passo.setAttribute("aria-busy", "true");
+    try {
+      if (arquivo.size > LIMITE_MB * 1024 * 1024) throw new Error(`O arquivo passa de ${LIMITE_MB} MB. Confira se é o arquivo certo.`);
+      const bytes = new Uint8Array(await arquivo.arrayBuffer());
+      await new Promise(r => setTimeout(r, 30)); // deixa o "Lendo" aparecer antes do trabalho pesado
+      if (vez !== leituras) return;
+      recado("");
+      await trabalho(bytes, arquivo.name);
+    } catch (e) {
+      // Error simples é mensagem nossa, em português; o resto é falha do navegador
+      if (vez === leituras) recado(e.name === "Error" ? e.message : "Não foi possível ler o arquivo. Escolha o arquivo de novo.", "erro");
+    } finally {
+      passo.removeAttribute("aria-busy");
+    }
+  }
+
+  function ligaArquivo(input, trabalho) {
+    const trata = arquivo => { if (arquivo) lendo(input.closest(".passo"), arquivo, trabalho); };
+    input.addEventListener("change", () => {
+      const arquivo = input.files[0];
+      trata(arquivo);
+      input.value = ""; // permite escolher de novo o mesmo arquivo, já corrigido
+    });
+    return trata;
+  }
+
+  function planoLido(bytes, nome) {
+    const p = R.lePlano(R.leArquivo(bytes, nome, window.XLSX));
+    estado.planoLido = p;
+    $("plano-lido").textContent = `Lemos ${R.plural(p.contas.length, "conta", "contas")}, sendo ${R.plural(p.totalizadoras, "totalizadora", "totalizadoras")}.` +
+      (p.repetidos ? ` ${R.plural(p.repetidos, "código repetido", "códigos repetidos")}: valeu a última linha de cada um.` : "") +
+      (p.incompletas ? ` ${R.plural(p.incompletas, "linha sem código foi ignorada", "linhas sem código foram ignoradas")}.` : "") +
+      (p.totalizadoras ? "" : " " + R.SEM_TOTALIZADORAS) + " Dê um nome para achar este plano depois.";
+    $("nome-empresa").value = p.nomeSugerido;
+    $("erro-nome").textContent = "";
+    $("novo-plano").hidden = false;
+    $("nome-empresa").focus();
+    $("nome-empresa").select();
+  }
+
+  function fechaNovoPlano() {
+    estado.planoLido = null;
+    $("novo-plano").hidden = true;
+  }
+
+  $("novo-plano").addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const nome = $("nome-empresa").value.trim();
+    if (!nome) { $("erro-nome").textContent = "Escreva o nome da empresa."; $("nome-empresa").focus(); return; }
+    const lido = estado.planoLido;
+    carrega();
+    const existe = estado.empresas.find(e => mesmoNome(e.nome, nome));
+    if (existe && !(await confirma(`Já existe um plano salvo para "${existe.nome}". Trocar pelo que você acabou de carregar?`, "Trocar plano"))) return;
+    altera(() => { estado.ativa = guardaEmpresa(nome, R.compacta(lido.contas)); });
+    fechaNovoPlano();
+    trocouEmpresa();
+    $("arquivo-planilha").focus();
+  });
+  $("cancelar-plano").addEventListener("click", () => { fechaNovoPlano(); $("arquivo-plano").focus(); });
+
+  /** O resultado depende do plano: trocar de empresa sempre pede nova conferência. */
+  function trocouEmpresa() {
+    limpaResultado();
+    desenhaPassos();
+    if (empresaAtiva() && estado.abas) abreAba(estado.aba);
+  }
+
+  $("empresa").addEventListener("change", ev => {
+    const nome = ev.target.value;
+    altera(() => { estado.ativa = nome; });
+    trocouEmpresa();
+  });
+
+  $("excluir").addEventListener("click", async () => {
+    const nome = estado.ativa;
+    if (!(await confirma(`Excluir o plano de contas de "${nome}" deste navegador? Só volta se você carregar de novo ou tiver uma cópia.`, "Excluir plano"))) return;
+    altera(() => { estado.empresas = estado.empresas.filter(e => e.nome !== nome); });
+    trocouEmpresa();
+    $(estado.empresas.length ? "empresa" : "arquivo-plano").focus();
+  });
+
+  $("exportar").addEventListener("click", () => {
+    carrega();
+    const dados = { formato: "planos-de-contas", versao: 1, empresas: estado.empresas.map(({ nome, contas }) => ({ nome, contas })) };
+    baixa("copia-planos-de-contas.json", JSON.stringify(dados), "application/json");
+  });
+
+  async function importaCopia(bytes) {
+    let dados;
+    try { dados = JSON.parse(R.decodifica(bytes)); } catch (e) { throw new Error("O arquivo não é uma cópia de planos desta página."); }
+    const novas = R.validaEmpresas(dados && dados.empresas);
+    if (!novas.length) throw new Error("A cópia não tem nenhuma empresa.");
+    carrega();
+    const trocar = novas.filter(n => estado.empresas.some(e => mesmoNome(e.nome, n.nome))).map(n => n.nome);
+    if (trocar.length && !(await confirma(`Já há plano salvo para: ${trocar.join(", ")}. Trocar pelo da cópia?`, "Trocar planos"))) return;
+    altera(() => { for (const n of novas) guardaEmpresa(n.nome, n.contas); });
+    trocouEmpresa();
+    recado(`Cópia importada: ${R.plural(novas.length, "empresa", "empresas")}.`);
+  }
+
+  // ---------- Passo 2: planilha e colunas ----------
+
+  function planilhaLida(bytes, nome) {
+    const abas = R.leArquivo(bytes, nome, window.XLSX);
+    estado.arquivo = nome;
+    estado.abas = abas;
+    desenhaPassos();
+    abreAba(0);
+    $("planilha-lida").scrollIntoView({ block: "nearest" });
+  }
+
+  function abreAba(i) {
+    limpaResultado();
+    estado.aba = i;
+    $("aba").replaceChildren(...estado.abas.map((a, k) => el("option", { value: k, textContent: a.nome })));
+    $("aba").value = i;
+    $("campo-aba").hidden = estado.abas.length < 2;
+    const linhas = estado.abas[i].linhas, e = empresaAtiva(), salvo = e && e.mapa;
+    $("planilha-lida").textContent = `${estado.arquivo}: ${R.plural(linhas.length, "linha preenchida", "linhas preenchidas")}` +
+      (estado.abas.length > 1 ? `. O arquivo tem ${estado.abas.length} abas; só a escolhida abaixo será conferida.` : ".");
+    const achado = R.achaCabecalho(linhas);
+    // "Sem títulos" só vale se a planilha nova também não tiver; senão a linha de títulos viraria dado
+    estado.lembrado = Boolean(salvo) && salvo.cabecalho < linhas.length && (salvo.cabecalho >= 0 || achado < 0) &&
+      R.assinatura(linhas, salvo.cabecalho) === salvo.assinatura;
+    if (estado.lembrado) {
+      estado.cabecalho = salvo.cabecalho;
+      estado.mapa = { ...salvo.colunas };
+      $("origem-colunas").textContent = "Usamos as mesmas colunas da última conferência desta empresa. Confira com a prévia.";
+    } else {
+      estado.cabecalho = achado;
+      sugere();
+    }
+    $("cabecalho").replaceChildren(el("option", { value: -1, textContent: "Não tem linha de títulos" }),
+      ...linhas.slice(0, 20).map((l, k) => el("option", { value: k, textContent: `Linha ${l.n}: ${resumoLinha(l)}` })));
+    $("cabecalho").value = estado.cabecalho;
+    desenhaColunas();
+  }
+
+  function sugere() {
+    estado.mapa = R.sugereColunas(estado.abas[estado.aba].linhas, estado.cabecalho);
+    $("origem-colunas").textContent = R.validaMapa(estado.mapa).length
+      ? "Não reconhecemos todas as colunas. Indique as que faltam, olhando a prévia."
+      : "Sugerimos as colunas abaixo. Confira com a prévia e troque se precisar.";
+  }
+
+  function resumoLinha(l) {
+    const s = l.c.map(R.inteiro).filter(Boolean).join(", ");
+    return s.length > 60 ? s.slice(0, 57) + "..." : s;
+  }
+
+  function desenhaColunas() {
+    const linhas = estado.abas[estado.aba].linhas, cab = estado.cabecalho;
+    const colunas = Array.from({ length: linhas.reduce((m, l) => Math.max(m, l.c.length), 1) }, (_, i) => i);
+    const titulo = i => (cab >= 0 ? R.inteiro(linhas[cab].c[i]) : "");
+    $("obrigatorias").replaceChildren();
+    $("opcionais").replaceChildren();
+    for (const campo of R.CAMPOS) {
+      const id = "col-" + campo.id;
+      const s = el("select", { id }, el("option", { value: -1, textContent: campo.obrigatorio ? "Escolha a coluna" : "Não usar" }),
+        ...colunas.map(i => el("option", { value: i, textContent: `Coluna ${R.letraColuna(i)}` + (titulo(i) ? `: ${titulo(i).slice(0, 40)}` : "") })));
+      s.value = estado.mapa[campo.id] >= 0 ? estado.mapa[campo.id] : -1;
+      s.addEventListener("change", () => {
+        estado.mapa[campo.id] = Number(s.value);
+        limpaResultado();
+        $("erro-colunas").textContent = "";
+        desenhaPrevia(colunas);
+      });
+      $(campo.obrigatorio ? "obrigatorias" : "opcionais").append(el("div", { class: "campo" }, el("label", { htmlFor: id, textContent: campo.nome }), s));
+    }
+    $("erro-colunas").textContent = "";
+    desenhaPrevia(colunas);
+  }
+
+  function desenhaPrevia(colunas) {
+    const linhas = estado.abas[estado.aba].linhas, cab = estado.cabecalho;
+    const falta = R.naoConferidos(estado.mapa);
+    $("nao-conferimos").textContent = falta;
+    $("nao-conferimos").hidden = !falta;
+    const papel = i => { const c = R.CAMPOS.find(x => estado.mapa[x.id] === i); return c ? c.nome : ""; };
+    const mostra = cab >= 0 ? linhas.slice(cab, cab + 6) : linhas.slice(0, 5);
+    $("previa").replaceChildren(el("table", {},
+      el("thead", {}, el("tr", {}, el("th", { scope: "col", textContent: "Linha" }),
+        ...colunas.map(i => el("th", { scope: "col", class: papel(i) ? "usada" : "" }, R.letraColuna(i), el("span", { textContent: papel(i) || "não usada" }))))),
+      el("tbody", {}, ...mostra.map((l, k) => el("tr", { class: cab >= 0 && k === 0 ? "titulos" : "" },
+        el("td", { textContent: l.n }), ...colunas.map(i => el("td", { textContent: typeof l.c[i] === "number" ? String(l.c[i]).replace(".", ",") : R.inteiro(l.c[i]) })))))));
+  }
+
+  $("aba").addEventListener("change", ev => abreAba(Number(ev.target.value)));
+  $("cabecalho").addEventListener("change", ev => {
+    estado.cabecalho = Number(ev.target.value);
+    limpaResultado();
+    sugere();
+    desenhaColunas();
+  });
+
+  $("colunas").addEventListener("submit", ev => { ev.preventDefault(); confereComAtiva(); });
+
+  /** Planilha corrigida: mesma aba e mesmas colunas de antes, confere direto. */
+  function planilhaCorrigida(bytes, nome) {
+    const abaAntes = estado.abas[estado.aba].nome;
+    planilhaLida(bytes, nome);
+    const i = estado.abas.findIndex(a => a.nome === abaAntes);
+    if (i > 0) abreAba(i);
+    if (estado.lembrado && i >= 0) { confereComAtiva(); return; }
+    recado("As abas ou os títulos mudaram. Confira as colunas no passo 2 e clique em Conferir planilha.", "aviso");
+    $("arquivo-planilha").focus();
+  }
+
+  function confereComAtiva() {
+    const problemas = R.validaMapa(estado.mapa);
+    if (problemas.length) { $("erro-colunas").textContent = problemas.join(" "); return; }
+    const linhas = estado.abas[estado.aba].linhas, colunas = {}, nome = estado.ativa;
+    for (const [k, v] of Object.entries(estado.mapa)) if (v >= 0) colunas[k] = v;
+    altera(() => {
+      const e = empresaAtiva();
+      if (e) e.mapa = { assinatura: R.assinatura(linhas, estado.cabecalho), cabecalho: estado.cabecalho, colunas };
+    });
+    if (estado.ativa !== nome) {
+      trocouEmpresa();
+      recado(`O plano de "${nome}" foi excluído em outra janela. Carregue de novo ou escolha outra empresa.`, "erro");
+      return;
+    }
+    recado("");
+    desenhaPassos();
+    confere(R.expande(empresaAtiva().contas), nome);
+  }
+
+  // ---------- Passo 3: resultado ----------
+
+  function confere(contas, empresa) {
+    const { linhas, nome } = estado.abas[estado.aba];
+    estado.resultado = R.confere(linhas.slice(estado.cabecalho + 1), estado.mapa, contas);
+    estado.nomeEmpresa = empresa;
+    estado.filtro = "tudo";
+    $("ligar-txt").checked = false;
+    const primeira = linhas[estado.cabecalho + 1];
+    $("contexto").textContent = `${empresa}. Planilha ${estado.arquivo}` + (estado.abas.length > 1 ? `, aba ${nome}` : "") +
+      (primeira ? `, a partir da linha ${primeira.n}` : "") + `. Conferida em ${new Date().toLocaleDateString("pt-BR")}.`;
+    $("passo-resultado").hidden = false;
+    desenhaResultado();
+    $("t-resultado").focus({ preventScroll: true });
+    $(estado.exemplo ? "faixa-exemplo" : "passo-resultado").scrollIntoView({ block: "start" });
+  }
+
+  function desenhaResultado() {
+    const r = estado.resultado;
+    const caixa = (nome, valor, classe) => el("div", {}, el("dt", { textContent: nome }), el("dd", { class: classe || "", textContent: valor }));
+    $("resumo").replaceChildren(
+      caixa("Lançamentos", r.quantidade),
+      caixa(r.foraDoTotal ? "Total incompleto" : "Valor total", "R$ " + R.formataReais(r.total)),
+      caixa("Erros", r.erros, r.erros ? "tem-erro" : ""), caixa("Avisos", r.avisos, r.avisos ? "tem-aviso" : ""));
+
+    const alertas = [];
+    if (r.planoSuspeito) alertas.push("Mais da metade das contas não existe neste plano. Confira se a empresa escolhida no passo 1 é a certa.");
+    for (const c of r.colunaSuspeita) alertas.push(`Em mais da metade das linhas não deu para ler ${c === "data" ? "a data" : "o valor"}. Confira no passo 2 se a coluna escolhida é a certa.`);
+    if (r.foraDoTotal) alertas.push(`O total está incompleto: ${R.plural(r.foraDoTotal, "linha ficou", "linhas ficaram")} de fora porque a data ou o valor não dá para ler.`);
+    alertas.push(...r.ressalvas);
+    $("alertas").replaceChildren(...alertas.map(t => el("p", { class: "nota nota-aviso", textContent: t })));
+
+    const opcoes = [["tudo", `Tudo (${r.erros + r.avisos})`], ["erro", `Erros (${r.erros})`], ["aviso", `Avisos (${r.avisos})`]];
+    $("filtro").replaceChildren(el("legend", { textContent: "Mostrar" }), ...opcoes.map(([v, t]) => {
+      const i = el("input", { type: "radio", name: "filtro", value: v, checked: estado.filtro === v });
+      i.addEventListener("change", () => { estado.filtro = v; desenhaProblemas(); });
+      return el("label", {}, i, t);
+    }));
+    $("corrigida").hidden = estado.exemplo || !r.problemas.length;
+    desenhaProblemas();
+    desenhaTxt();
+  }
+
+  function desenhaProblemas() {
+    const r = estado.resultado;
+    telaAntesDeImprimir = null;
+    const lista = r.problemas.filter(p => estado.filtro === "tudo" || p.nivel === estado.filtro);
+    if (lista.length) { $("problemas").replaceChildren(...lista.map(p => desenhaProblema(p, POR_VEZ))); return; }
+    const texto = r.problemas.length ? (estado.filtro === "erro" ? "Nenhum erro nesta planilha." : "Nenhum aviso nesta planilha.")
+      : r.ressalvas.length ? "Nenhum problema no que conferimos. " + r.ressalvas.join(" ") + " Isso também não garante que as contas escolhidas sejam as certas."
+      : "Nenhum problema apontado. Isso não garante que as contas escolhidas sejam as certas; passe o olho antes de importar.";
+    $("problemas").replaceChildren(el("p", { class: "nota", textContent: texto }));
+  }
+
+  // O papel leva sempre tudo, sem depender do filtro nem de "Mostrar mais"
+  let telaAntesDeImprimir = null;
+  window.addEventListener("beforeprint", () => {
+    if (!estado.resultado || !estado.resultado.problemas.length || telaAntesDeImprimir) return;
+    telaAntesDeImprimir = [...$("problemas").childNodes];
+    $("problemas").replaceChildren(...estado.resultado.problemas.map(p => desenhaProblema(p, Infinity)));
+  });
+  window.addEventListener("afterprint", () => {
+    if (telaAntesDeImprimir) $("problemas").replaceChildren(...telaAntesDeImprimir);
+    telaAntesDeImprimir = null;
+  });
+
+  function desenhaProblema(p, primeiras) {
+    const comDetalhe = p.itens.some(i => i.detalhe), credito = p.tipo.startsWith("credito");
+    const corpo = el("tbody");
+    const linha = i => el("tr", {},
+      el("td", { class: "num", textContent: i.linha }), el("td", { textContent: i.numero || "sem número" }), el("td", { textContent: i.data }),
+      el("td", { class: "texto", textContent: i.fornecedor || "sem fornecedor" }), el("td", { class: "num", textContent: i.valor }),
+      el("td", { class: "texto", textContent: i.conta ? `${i.conta} ${i.contaNome}` : "sem conta" }),
+      el("td", { class: "texto", textContent: i.historico || "sem histórico" }),
+      comDetalhe ? el("td", { class: "texto", textContent: i.detalhe }) : null);
+    const mais = el("button", { type: "button", class: "botao" });
+    const mostra = ate => {
+      corpo.append(...p.itens.slice(corpo.children.length, ate).map(linha));
+      const faltam = p.itens.length - corpo.children.length;
+      mais.hidden = !faltam;
+      mais.textContent = `Mostrar mais ${Math.min(faltam, POR_VEZ)} de ${faltam}`;
+    };
+    mais.addEventListener("click", () => mostra(corpo.children.length + POR_VEZ));
+    mostra(primeiras);
+    const titulos = ["Linha", "Número", "Data", "Fornecedor", "Valor (R$)", credito ? "Conta crédito" : "Conta débito", "Histórico"].concat(comDetalhe ? ["Detalhe"] : []);
+    return el("article", { class: "problema " + p.nivel },
+      el("h3", {}, el("span", { class: "selo", textContent: p.nivel === "erro" ? "Erro" : "Aviso" }), p.titulo + (p.quantidade > 1 ? ` (${p.quantidade})` : "")),
+      p.explica ? el("p", { textContent: p.explica }) : null,
+      el("p", {}, el("strong", { textContent: "O que fazer: " }), p.fazer),
+      p.itens.length ? el("div", { class: "rolagem", role: "region", tabindex: "0", "aria-label": "Lançamentos: " + p.titulo },
+        el("table", {}, el("thead", {}, el("tr", {}, ...titulos.map((t, k) => el("th", { scope: "col", class: k === 0 || k === 4 ? "num" : "", textContent: t })))), corpo)) : null,
+      mais);
+  }
+
+  const semExtensao = nome => nome.replace(/\.[^.]+$/, "");
+  const prefixo = R.normal(document.title).replace(/ /g, "-"); // "lancou-certo"
+  $("baixar").addEventListener("click", () =>
+    baixa(`${prefixo}-relatorio-${semExtensao(estado.arquivo)}.csv`, R.relatorioCsv(estado.resultado, estado.nomeEmpresa, estado.arquivo), "text/csv;charset=utf-8"));
+  $("imprimir").addEventListener("click", () => window.print());
+  $("outra").addEventListener("click", () => {
+    if (estado.exemplo) saiDoExemplo();
+    const temPlano = Boolean(empresaAtiva());
+    $(temPlano ? "passo-planilha" : "passo-plano").scrollIntoView({ block: "start" });
+    $(temPlano ? "arquivo-planilha" : "arquivo-plano").focus({ preventScroll: true });
+  });
+
+  // ---------- TXT (formato em teste) ----------
+
+  function desenhaTxt() {
+    // Escondido no piloto: só aparece com #txt no fim do endereço
+    $("bloco-txt").hidden = window.location.hash !== "#txt";
+    if (!estado.resultado) return;
+    const { avisos } = estado.resultado;
+    $("txt-corpo").hidden = !$("ligar-txt").checked;
+    const { motivos, conteudo } = R.geraTxt(estado.resultado);
+    $("txt-situacao").replaceChildren(...(motivos.length
+      ? [el("p", { textContent: "O TXT está bloqueado:" }), el("ul", {}, ...motivos.map(m => el("li", { textContent: m })))]
+      : [el("p", { textContent: `Pronto: ${R.plural(estado.resultado.quantidade, "lançamento", "lançamentos")}, R$ ${R.formataReais(estado.resultado.total)}.` +
+        (avisos ? ` Há ${R.plural(avisos, "aviso não resolvido", "avisos não resolvidos")}.` : "") })]));
+    $("baixar-txt").disabled = conteudo === null;
+  }
+  window.addEventListener("hashchange", desenhaTxt);
+  $("ligar-txt").addEventListener("change", desenhaTxt);
+  $("baixar-txt").addEventListener("click", () => {
+    const { conteudo } = R.geraTxt(estado.resultado);
+    if (conteudo !== null) baixa(semExtensao(estado.arquivo) + ".txt", conteudo, "text/plain");
+  });
+
+  // ---------- Exemplo ----------
+
+  let antesDoExemplo = null;
+  $("ver-exemplo").addEventListener("click", () => {
+    leituras++; // uma leitura em andamento não pode cair em cima do exemplo
+    fechaNovoPlano();
+    recado("");
+    const { arquivo, abas, aba, cabecalho, mapa } = estado;
+    antesDoExemplo = { arquivo, abas, aba, cabecalho, mapa };
+    const x = window.Exemplo;
+    Object.assign(estado, { exemplo: true, arquivo: x.arquivo, abas: x.abas, aba: 0, cabecalho: 0, mapa: R.sugereColunas(x.abas[0].linhas, 0) });
+    desenhaPassos();
+    confere(R.expande(x.contas), x.empresa);
+  });
+  function saiDoExemplo() {
+    Object.assign(estado, antesDoExemplo, { exemplo: false });
+    limpaResultado();
+    desenhaPassos();
+  }
+  $("sair-exemplo").addEventListener("click", () => { saiDoExemplo(); $("ver-exemplo").focus(); });
+
+  // ---------- Início ----------
+
+  $("nome-produto").textContent = document.title;
+  const soltaPlano = ligaArquivo($("arquivo-plano"), planoLido);
+  const soltaPlanilha = ligaArquivo($("arquivo-planilha"), planilhaLida);
+  ligaArquivo($("arquivo-corrigido"), planilhaCorrigida);
+  ligaArquivo($("arquivo-copia"), importaCopia);
+
+  // Arquivo solto fora do lugar abriria no navegador e apagaria a conferência da tela
+  document.addEventListener("dragover", ev => ev.preventDefault());
+  document.addEventListener("drop", ev => {
+    ev.preventDefault();
+    const arquivo = ev.dataTransfer && ev.dataTransfer.files[0];
+    if (!(ev.target instanceof Element)) return;
+    if (ev.target.closest("#passo-plano")) soltaPlano(arquivo);
+    else if (ev.target.closest("#passo-planilha") && !$("arquivo-planilha").disabled) soltaPlanilha(arquivo);
+  });
+
+  carrega();
+  if (!empresaAtiva() && estado.empresas.length) estado.ativa = estado.empresas[0].nome;
+  desenhaPassos();
+})();

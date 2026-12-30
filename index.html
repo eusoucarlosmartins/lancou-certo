@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; script-src 'self' file:; style-src 'self' file:; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<!-- Único lugar do nome do produto. O cabeçalho e o nome do relatório copiam daqui. -->
+<meta name="robots" content="noindex">
+<title>Lançou Certo</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<header class="topo">
+  <div class="largura">
+    <h1><span id="nome-produto"></span> <span class="modulo">Conferência de pagamentos</span></h1>
+    <p>Ache erros de conta, data e valor na planilha do mês antes de importar na contabilidade. <strong>A planilha não sai do seu computador.</strong></p>
+  </div>
+</header>
+
+<main class="largura">
+  <noscript><p class="nota nota-erro">Esta página precisa de JavaScript para ler a planilha no seu navegador.</p></noscript>
+  <p id="recado" class="nota" role="status" aria-live="polite" hidden></p>
+
+  <p id="aviso-gravacao" class="nota nota-aviso" role="status" hidden></p>
+
+  <div id="faixa-exemplo" class="nota faixa" hidden>
+    <p><strong>Exemplo com dados inventados.</strong> Nada aqui é de uma empresa real, e nada foi salvo.</p>
+    <button type="button" id="sair-exemplo" class="botao">Sair do exemplo</button>
+  </div>
+
+  <section id="passo-plano" class="passo" aria-labelledby="t-plano">
+    <h2 id="t-plano"><span class="numero" aria-hidden="true">1</span>Plano de contas</h2>
+    <div class="conteudo">
+      <p id="sem-plano">Exporte o plano de contas do sistema contábil em CSV ou Excel e carregue aqui. Ele precisa ter as colunas Código, Classificação e Nome. Fica salvo só neste navegador.</p>
+      <div id="escolha-empresa" class="linha-campos" hidden>
+        <div class="campo">
+          <label for="empresa">Empresa</label>
+          <select id="empresa"></select>
+        </div>
+        <button type="button" id="excluir" class="botao">Excluir plano</button>
+      </div>
+      <p id="info-plano" class="apoio" hidden></p>
+      <div class="acoes">
+        <span class="arquivo"><input type="file" id="arquivo-plano" accept=".csv,.xls,.xlsx,.xlsm"><label for="arquivo-plano" id="rotulo-plano" class="botao principal">Carregar plano de contas</label></span>
+        <button type="button" id="ver-exemplo" class="botao">Ver com exemplo</button>
+      </div>
+      <form id="novo-plano" class="painel" hidden>
+        <p id="plano-lido"></p>
+        <div class="linha-campos">
+          <div class="campo">
+            <label for="nome-empresa">Nome da empresa</label>
+            <input type="text" id="nome-empresa" maxlength="80" autocomplete="off" aria-describedby="erro-nome">
+          </div>
+          <button type="submit" class="botao principal">Salvar plano</button>
+          <button type="button" id="cancelar-plano" class="botao">Cancelar</button>
+        </div>
+        <p id="erro-nome" class="erro-campo" role="alert"></p>
+      </form>
+      <details id="copia">
+        <summary>Cópia de segurança dos planos</summary>
+        <p>Limpar o navegador ou trocar de computador apaga os planos salvos. Exporte uma cópia para guardar ou levar para outro computador. A cópia tem só os planos de contas, sem pagamentos.</p>
+        <div class="acoes">
+          <button type="button" id="exportar" class="botao">Exportar cópia</button>
+          <span class="arquivo"><input type="file" id="arquivo-copia" accept=".json"><label for="arquivo-copia" class="botao">Importar cópia</label></span>
+        </div>
+      </details>
+    </div>
+  </section>
+
+  <section id="passo-planilha" class="passo" aria-labelledby="t-planilha">
+    <h2 id="t-planilha"><span class="numero" aria-hidden="true">2</span>Planilha de pagamentos</h2>
+    <div class="conteudo">
+      <p id="planilha-vazia">Carregue primeiro o plano de contas da empresa.</p>
+      <div class="acoes">
+        <span class="arquivo"><input type="file" id="arquivo-planilha" accept=".xls,.xlsx,.xlsm,.csv" disabled><label for="arquivo-planilha" id="rotulo-planilha" class="botao principal">Escolher planilha</label></span>
+        <span class="apoio">.xls, .xlsx ou .csv</span>
+      </div>
+      <form id="colunas" hidden>
+        <p id="planilha-lida"></p>
+        <div class="grade">
+          <div class="campo" id="campo-aba"><label for="aba">Aba da planilha</label><select id="aba"></select></div>
+          <div class="campo"><label for="cabecalho">Linha dos títulos</label><select id="cabecalho"></select></div>
+        </div>
+        <h3>Prévia</h3>
+        <div class="rolagem" id="previa" role="region" aria-label="Prévia da planilha" tabindex="0"></div>
+        <h3>O que é cada coluna</h3>
+        <p id="origem-colunas" class="apoio"></p>
+        <fieldset><legend>Necessárias</legend><div class="grade" id="obrigatorias"></div></fieldset>
+        <fieldset><legend>Opcionais</legend><div class="grade" id="opcionais"></div></fieldset>
+        <p id="nao-conferimos" class="nota nota-aviso" hidden></p>
+        <p class="apoio">Datas em texto são lidas como dia/mês/ano: 03/04/2026 é 3 de abril. Se a planilha usa mês/dia, corrija antes.</p>
+        <p id="erro-colunas" class="erro-campo" role="alert"></p>
+        <button type="submit" class="botao principal">Conferir planilha</button>
+      </form>
+    </div>
+  </section>
+
+  <section id="passo-resultado" class="passo" aria-labelledby="t-resultado" hidden>
+    <h2 id="t-resultado" tabindex="-1"><span class="numero" aria-hidden="true">3</span>Resultado</h2>
+    <div class="conteudo">
+      <p id="contexto" class="apoio"></p>
+      <dl id="resumo" class="resumo"></dl>
+      <div id="alertas"></div>
+      <div id="corrigida" class="faixa nota">
+        <p>Depois de corrigir e salvar no Excel, escolha o arquivo de novo.</p>
+        <span class="arquivo"><input type="file" id="arquivo-corrigido" accept=".xls,.xlsx,.xlsm,.csv"><label for="arquivo-corrigido" class="botao">Escolher o arquivo de novo</label></span>
+      </div>
+      <div class="barra">
+        <fieldset class="filtro" id="filtro"><legend>Mostrar</legend></fieldset>
+        <div class="acoes">
+          <button type="button" id="baixar" class="botao principal">Baixar relatório</button>
+          <button type="button" id="imprimir" class="botao">Imprimir</button>
+          <button type="button" id="outra" class="botao">Conferir outra planilha</button>
+        </div>
+      </div>
+      <div id="problemas"></div>
+      <div id="bloco-txt" class="txt" hidden>
+        <label class="marcar"><input type="checkbox" id="ligar-txt"> Gerar TXT (formato em teste)</label>
+        <div id="txt-corpo" hidden>
+          <p class="nota nota-aviso"><strong>A importação deste arquivo ainda não foi confirmada em nenhum sistema contábil.</strong> Antes de usar, peça para a contabilidade importar uma amostra em uma empresa de teste.</p>
+          <div id="txt-situacao"></div>
+          <button type="button" id="baixar-txt" class="botao">Baixar TXT</button>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="rodape">
+  <div class="largura">
+    <p>Esta página aponta o que parece errado, mas não corrige nada e pode deixar passar algum problema. A conferência final é da pessoa responsável.</p>
+    <p>Leitura de Excel: SheetJS Community Edition, licença Apache 2.0.</p>
+  </div>
+</footer>
+
+<dialog id="dialogo" aria-labelledby="dialogo-texto">
+  <p id="dialogo-texto"></p>
+  <div class="acoes">
+    <button type="button" id="dialogo-nao" class="botao">Cancelar</button>
+    <button type="button" id="dialogo-sim" class="botao perigo"></button>
+  </div>
+</dialog>
+
+<script src="vendor/xlsx.full.min.js"></script>
+<script src="regras.js"></script>
+<script src="exemplo.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

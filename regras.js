@@ -140,7 +140,7 @@
     return { codigo, motivo: /^\d+([.,]\d+)?E\+?\d+$/i.test(escrito) ? "O Excel abreviou o número. Formate a célula como texto e digite de novo"
       : codigo.includes("*") ? "Está incompleto, com asteriscos"
       : !/\d/.test(codigo) ? "Não tem número"
-      : /^(.)\1*$/.test(codigo) ? "É um algarismo só, repetido"
+      : (n === 11 || n === 14) && /^(.)\1*$/.test(codigo) ? "É um algarismo só, repetido"
       : /^\d{11}$/.test(codigo) || /^[0-9A-Z]{12}\d\d$/.test(codigo) ? "Os dois últimos dígitos não combinam com o resto do número"
       : n === 14 ? "No CNPJ, os dois últimos precisam ser algarismos, e o resto, só letras e algarismos"
       : `Tem ${plural(n, "caractere", "caracteres")}, sem contar pontos e traços. CNPJ tem 14 e CPF tem 11` };

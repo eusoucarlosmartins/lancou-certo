@@ -23,7 +23,7 @@ test("aceita número que perdeu os zeros do começo no Excel, mas não com pontu
 
 test("aponta cada tipo de engano, sem repetir o número", () => {
   for (const [v, re] of [["123.456.789-08", /dígitos não combinam/], ["11.222.333/0001-18", /dígitos não combinam/], ["12.ABC.345/01DE-53", /dígitos não combinam/],
-    ["11.222.333/0001-8", /Tem 13 caracteres/], ["111.111.111-11", /repetido/], ["00000000000000", /repetido/], [0, /repetido/], ["***.456.789-**", /asteriscos/],
+    ["11.222.333/0001-8", /Tem 13 caracteres/], ["111.111.111-11", /repetido/], ["00000000000000", /repetido/], [0, /Tem 1 caractere,/], ["***.456.789-**", /asteriscos/],
     ["1,12223E+13", /abreviou/], ["isento", /Não tem número/], ["#N/D", /erro do Excel/], ["11.222.333/0001-8A", /precisam ser algarismos/]]) {
     assert.match(motivo(v), re, String(v));
     assert.ok(!motivo(v).includes(String(v)) || ["#N/D", 0].includes(v), String(v));

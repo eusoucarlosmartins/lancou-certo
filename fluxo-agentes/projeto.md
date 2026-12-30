@@ -56,6 +56,8 @@ Atualizado em: 30/12/2026
 - Extrato: compara só valor e data, não o nome; conta repetida no mesmo OFX é comparada uma por vez; ainda não testado com arquivo real de banco.
 - TXT baixado: a página só lembra do último. Ao voltar a uma planilha já baixada, não mostra que o TXT dela já foi baixado; ao trocar o mês e reenviar com outro nome, deixa de dizer "não use".
 - CNPJ e CPF: só a conta dos dígitos, sem consulta. Número sem os zeros do começo é aceito se fechar com eles; com isso, cerca de 1 em 100 números cortados pode passar. CNPJ que perdeu três ou quatro zeros do começo e é de filial 100 em diante é apontado mesmo certo. Lê uma coluna só.
+- Se os dados salvos se danificarem, a cópia guardada só sai limpando os dados do navegador.
+- Clicar em "Página inicial" fecha a planilha aberta; correções e marcações salvas continuam.
 - CNPJ e CPF, aviso aceito e coluna trocada: se só houver esse aceite salvo, trocar para outra coluna não é lembrado; com a coluna desligada, o aceite aparece na tela, mas não na lista de mudanças baixada.
 - Resumo: só reconhece o último TXT baixado, e só até recarregar, trocar de empresa ou abrir o exemplo.
 - Não testado: Firefox, Safari, celular físico e importação em sistema contábil.
@@ -77,3 +79,5 @@ Atualizado em: 30/12/2026
 | 30/12/2026 | Documentos e resumo do fechamento, conferência final, commit c975c6d | 8,7 (aprovado) | mesmo agente |
 | 30/12/2026 | Validação de CNPJ e CPF, 1ª rodada, commit e243bee | 7,4 (reprovado) | 1 agente, cerca de 3 min |
 | 30/12/2026 | Validação de CNPJ e CPF, 2ª rodada, commit 9599925 | 8,7 (aprovado) | mesmo agente |
+| 30/12/2026 | Página inicial, 1ª rodada, commit 3db78cf | 7,6 (refazer) | agente revisor |
+| 30/12/2026 | Página inicial, 2ª rodada, commit 2495c8f; depois, só texto | 8,6 (aprovado) | mesmo agente |

@@ -19,10 +19,11 @@ html { scroll-behavior: smooth; }
 .abertura { padding: 64px 0 72px; }
 .abertura .largura { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 56px; align-items: center; }
 .inicio h1 { display: block; font-size: clamp(2rem, 1.2rem + 2.6vw, 3rem); line-height: 1.12; letter-spacing: -.025em; text-wrap: balance; }
-.promessa { display: grid; gap: 20px; }
+.promessa { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
 .promessa > p:not(.apoio) { font-size: 1.125rem; }
 
-.amostra { margin: 0; background: var(--folha); border: 1px solid var(--linha); border-radius: 6px; }
+.amostra .rolagem { border: 0; }
+.amostra { min-width: 0; margin: 0; background: var(--folha); border: 1px solid var(--linha); border-radius: 6px; }
 .amostra caption { text-align: left; padding: 14px 16px; color: var(--apoio); }
 .amostra table { font-size: 1rem; }
 .amostra th, .amostra td { padding: 10px 16px; }
@@ -53,6 +54,8 @@ html { scroll-behavior: smooth; }
 #duvidas h2 + details { margin-top: 24px; }
 #duvidas summary { font-size: 1.0625rem; padding: 14px 0; }
 #duvidas details p { padding-bottom: 20px; }
+#duvidas details ul { margin: 0; padding: 0 0 16px 20px; display: grid; gap: 8px; max-width: 65ch; }
+#duvidas details p:has(+ ul) { padding-bottom: 8px; }
 
 .fim { padding: 56px 0 64px; border-top: 1px solid var(--linha); }
 .fim .acoes { margin-top: 20px; }
@@ -70,4 +73,10 @@ html { scroll-behavior: smooth; }
   .cabeca .largura > .botao { display: none; }
   .promessa .botao, .fim .botao { width: 100%; }
   .amostra th, .amostra td { padding: 10px 8px; }
+}
+@media print {
+  .cabeca nav, .inicio .botao, .atalhos, .fim, .pular { display: none !important; }
+  .abertura, .bloco { padding: 16pt 0; }
+  .inicio h2, .inicio h3 { break-after: avoid; }
+  .ferramentas li { break-inside: avoid; }
 }

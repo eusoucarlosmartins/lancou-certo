@@ -1500,6 +1500,7 @@
     window.history.replaceState(null, "", window.location.pathname); // recarregar não prende a pessoa no exemplo
     $("ver-exemplo").click();
     const alvo = { extrato: "passo-extrato", txt: "passo-txt", documentos: "passo-fechar", resumo: "bloco-resumo" }[atalho[1]];
+    if (atalho[1] === "extrato") $("extrato-exemplo").click();
     if (alvo) {
       const titulo = $(alvo).querySelector("h2, h3");
       titulo.tabIndex = -1;

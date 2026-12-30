@@ -48,6 +48,7 @@
         <p class="apoio">A planilha não sai do seu computador. Não precisa de cadastro.</p>
       </div>
       <figure class="amostra">
+        <div class="rolagem" tabindex="0" role="region" aria-label="Exemplo de aviso">
         <table>
           <caption>Uma célula arrastada no Excel, com dados inventados</caption>
           <thead><tr><th scope="col" class="num">Linha</th><th scope="col">Histórico</th><th scope="col" class="num">Valor (R$)</th><th scope="col" class="num">Conta</th></tr></thead>
@@ -58,6 +59,7 @@
             <tr class="suspeita"><td class="num">9</td><td>Imposto exemplo</td><td class="num">873,15</td><td class="num">50<b>4</b></td></tr>
           </tbody>
         </table>
+        </div>
         <figcaption><span class="selo">Aviso</span> A mesma despesa mudou de conta a cada linha. A conta provável é a primeira, 501. A página avisa, e quem decide é você.</figcaption>
       </figure>
     </div>
@@ -66,7 +68,7 @@
   <section id="ferramentas" class="bloco" aria-labelledby="t-ferramentas">
     <div class="largura">
       <h2 id="t-ferramentas">Ferramentas</h2>
-      <p>Ficam todas na mesma página e usam a mesma planilha: você confere uma vez e segue até o arquivo final. No exemplo, dá para ver cada uma sem carregar nada.</p>
+      <p>Ficam todas na mesma página e usam a mesma planilha: você confere uma vez e segue até o arquivo final. No exemplo, dá para conhecer cada passo sem carregar nada. A planilha do exemplo tem erros de propósito, por isso o TXT aparece travado.</p>
       <ul class="ferramentas">
         <li>
           <h3>Conferência da planilha</h3>
@@ -84,7 +86,7 @@
           <h3>Arquivo TXT para importar <span class="selo">Em teste</span></h3>
           <p>Gera o arquivo de lançamentos quando não há mais erros. O formato ainda não foi confirmado em nenhum sistema contábil: teste antes com a sua contabilidade.</p>
           <p class="precisa"><strong>Precisa de:</strong> planilha sem erros, com número do lançamento, conta crédito e código do histórico.</p>
-          <p class="atalhos"><a href="conferir.html#exemplo-txt" aria-label="Ver exemplo do arquivo TXT">Ver exemplo</a></p>
+          <p class="atalhos"><a href="conferir.html#exemplo-txt" >Ver o que trava o TXT</a></p>
         </li>
         <li>
           <h3>Documentos pendentes</h3>
@@ -158,7 +160,13 @@
       </details>
       <details>
         <summary>O que fica salvo?</summary>
-        <p>Tudo fica só no seu navegador: o plano de contas e as colunas que você escolheu, até você excluir; as correções e as marcações de documento, por 90 dias; e, se você pedir, as contas de cada fornecedor, em código. A planilha e o extrato não ficam salvos.</p>
+        <p>A planilha e o extrato não ficam salvos. Ficam, só no seu navegador:</p>
+        <ul>
+          <li>até você excluir, o nome da empresa, o plano de contas e as colunas escolhidas;</li>
+          <li>por 90 dias, as correções, os avisos marcados como certos e os documentos marcados, com o nome do arquivo e o que você digitou;</li>
+          <li>se você pedir, a conta usada para cada fornecedor, com o nome do fornecedor em código.</li>
+        </ul>
+        <p>Em computador compartilhado, exclua o plano ao terminar: isso apaga o resto também.</p>
       </details>
       <details>
         <summary>Se nenhum erro aparecer, está tudo certo?</summary>

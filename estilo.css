@@ -266,7 +266,7 @@ dialog.largo { scroll-padding-bottom: 88px; width: min(720px, calc(100vw - 32px)
   .topo .largura { display: block; }
   body { font-size: 11pt; }
   .resumo dd { font-size: 14pt; white-space: nowrap; }
-  .topo p, #passo-plano, #passo-planilha, .barra, #situacao, #passo-txt, #passo-extrato, #passo-fechar, #corrigida, #em-correcao, #feito, #mudancas .acoes, #mudancas .apoio, #lista-mudancas .botao, .acao, .problema > .acoes, #recado, #aviso-gravacao, #sair-exemplo, .problema > .botao { display: none !important; }
+  .topo p, .volta, #passo-plano, #passo-planilha, .barra, #situacao, #passo-txt, #passo-extrato, #passo-fechar, #corrigida, #em-correcao, #feito, #mudancas .acoes, #mudancas .apoio, #lista-mudancas .botao, .acao, .problema > .acoes, #recado, #aviso-gravacao, #sair-exemplo, .problema > .botao { display: none !important; }
   .passo { border: 0; padding: 0; }
   .conteudo { padding: 0; }
   .largura { max-width: none; padding: 0; }

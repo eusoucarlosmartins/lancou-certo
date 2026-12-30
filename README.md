@@ -11,4 +11,6 @@ Leitura de Excel: SheetJS Community Edition 0.20.3, licença Apache 2.0 (`vendor
 
 Na conferência dá para trocar a conta e o histórico, marcar um aviso como certo e desfazer. O arquivo original nunca muda: a página gera uma planilha corrigida e uma lista do que mudou.
 
+As correções ficam salvas só no navegador, por 90 dias, sem a planilha. Ao escolher o mesmo arquivo, a página retoma o trabalho.
+
 Testes: `node --test "testes/*.test.js"`

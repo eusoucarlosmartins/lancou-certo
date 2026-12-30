@@ -357,6 +357,19 @@
     return pareceDadosDaCasa(linhas) ? { ...MODELO_DA_CASA } : {};
   }
 
+  /** Código curto que identifica um texto sem revelar o conteúdo. */
+  function hash(s) {
+    let a = 0xdeadbeef, b = 0x41c6ce57;
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      a = Math.imul(a ^ c, 2654435761);
+      b = Math.imul(b ^ c, 1597334677);
+    }
+    a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+    b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+    return (b >>> 0).toString(36) + "-" + (a >>> 0).toString(36);
+  }
+
   /** Impressão digital dos títulos: serve para saber se o modelo mudou, sem guardar o texto. */
   function assinatura(linhas, cabecalho) {
     const s = cabecalho < 0 ? "sem cabecalho " + Math.max(...linhas.map(l => l.c.length)) : linhas[cabecalho].c.map(normal).join("|");
@@ -401,6 +414,9 @@
   const TEXTO_LONGO = 120;
   const chaveData = d => `${d.ano}${dois(d.mes)}${dois(d.dia)}`;
 
+  const chaveMes = d => `${d.ano}-${dois(d.mes)}`;
+  const mostraMes = m => m.split("-").reverse().join("/");
+
   const nomesDeConta = { debito: "débito", credito: "crédito" };
   const TIPOS = {
     "erro-excel": ["Célula com erro do Excel", "A fórmula dessa célula falhou. Corrija a fórmula ou digite o valor no lugar dela."],
@@ -415,6 +431,7 @@
     "historico-vazio": ["Histórico vazio", "Escreva do que se trata o pagamento, para a contabilidade conseguir classificar."],
     "debito-igual-credito": ["Conta débito igual à conta crédito", "O lançamento se anula: tira e põe na mesma conta. Escolha a conta débito certa. Se a errada for a conta crédito, corrija na planilha."],
     "texto-longo": ["Texto longo para importar", `No TXT, fornecedor e histórico vão juntos. Com mais de ${TEXTO_LONGO} caracteres, alguns sistemas contábeis cortam ou recusam o texto. Encurte o histórico ou confirme o limite com a contabilidade.`],
+    "data-futura": ["Data que ainda não chegou", "Um pagamento feito não pode ter data futura. Confira o dia, o mês e o ano no comprovante e corrija na planilha."],
     meses: ["Datas em mais de um mês", "Confira se estes pagamentos são mesmo deste fechamento. A lista mostra os que estão fora do mês com mais lançamentos."]
   };
   for (const k of ["debito", "credito"]) {
@@ -443,8 +460,10 @@
 
   /**
    * linhas: [{ n, c }] só com dados (sem cabeçalho). mapa: campo -> índice da coluna. contas: lista do plano.
+   * opcoes.mes: "aaaa-mm" do fechamento; sem ele, só avisa se houver mais de um mês. opcoes.hoje: { ano, mes, dia }.
    */
-  function confere(linhas, mapa, contas) {
+  function confere(linhas, mapa, contas, opcoes) {
+    const { mes, hoje } = opcoes || {};
     const { plano, achaConta, nomeConta } = indicePlano(contas);
     const tem = campo => mapa[campo] >= 0;
     const problemas = [], porTipo = new Map(), registros = [];
@@ -489,6 +508,7 @@
         const serie = typeof cel("data") === "number" && dataDoExcel(cel("data"), false);
         aponta("erro", "data", r, null, !r.dataTexto ? "Célula vazia" : serie ? `Está como número: ${r.dataTexto}` : `Está escrito: ${r.dataTexto}`);
       }
+      if (r.data && hoje && chaveData(r.data) > chaveData(hoje)) aponta("aviso", "data-futura", r);
       if (ruim("valor")) { /* já apontado */ }
       else if (r.centavos === null) {
         aponta("erro", "valor", r, null, !r.valorTexto ? "Célula vazia" : typeof cel("valor") === "number"
@@ -530,7 +550,18 @@
       problemas.push({ nivel: "aviso", tipo, titulo, explica, fazer, itens, quantidade: 1, sugestao: sugestao || null });
 
     const meses = [...agrupa(legiveis, r => `${dois(r.data.mes)}/${r.data.ano}`)];
-    if (meses.length > 1) {
+    const nomeMes = mes ? mostraMes(mes) : "";
+    const foraDoMes = mes ? registros.filter(r => r.data && chaveMes(r.data) !== mes) : [];
+    if (mes) {
+      const comData = registros.filter(r => r.data);
+      if (foraDoMes.length) {
+        avisaGrupo("fora-do-mes", `Datas fora do fechamento de ${nomeMes}`,
+          (foraDoMes.length === comData.length ? `Nenhum pagamento está em ${nomeMes}. ` : "") +
+            [...agrupa(foraDoMes, r => mostraMes(chaveMes(r.data)))].map(([m, rs]) => `${m}: ${plural(rs.length, "lançamento", "lançamentos")}`).join("; ") + ".",
+          foraDoMes.length === comData.length ? "Confira se o mês escolhido no passo 2 e a planilha são os certos."
+            : "Confira se estes pagamentos são mesmo deste fechamento. Alguns sistemas recusam data fora do mês.", foraDoMes.map(r => item(r)));
+      }
+    } else if (meses.length > 1) {
       const principal = meses.reduce((a, b) => (b[1].length > a[1].length ? b : a))[0];
       avisaGrupo("meses", TIPOS.meses[0], meses.map(([m, rs]) => `${m}: ${plural(rs.length, "lançamento", "lançamentos")}`).join("; ") + ".",
         TIPOS.meses[1], meses.filter(([m]) => m !== principal).flatMap(([, rs]) => rs).map(r => item(r)));
@@ -586,7 +617,7 @@
     if (contas.length && !contas.some(c => c.totalizadora)) ressalvas.push(SEM_TOTALIZADORAS);
     if (soltas) ressalvas.push(`${plural(soltas, "linha sem data, conta e fornecedor não foi contada", "linhas sem data, conta e fornecedor não foram contadas")} como lançamento.`);
     return {
-      soltas, ressalvas,
+      soltas, ressalvas, mes: nomeMes, foraDoMes: foraDoMes.map(r => r.linha),
       quantidade: registros.length, total, foraDoTotal: registros.length - legiveis.length,
       erros: soma("erro"), avisos: soma("aviso"), problemas, registros,
       // Metade das linhas ilegível quase sempre é coluna trocada, não erro de digitação
@@ -630,8 +661,26 @@
    */
   const EDITAVEIS = ["debito", "credito", "historico"];
 
-  /** Se algum lançamento ou conta do aviso mudar, a chave muda e o aviso volta para a lista. */
-  const chaveAviso = p => JSON.stringify([p.tipo, p.titulo, p.itens.map(i => [i.linha, i.conta, i.historico])]);
+  /** Se algum lançamento ou conta do aviso mudar, a chave muda e o aviso volta. É um código, para não salvar nomes nem valores. */
+  const chaveAviso = p => hash(JSON.stringify([p.tipo, p.titulo, p.itens.map(i => [i.linha, i.data, i.fornecedor, i.valor, i.conta, i.historico])]));
+
+  /** Reconhece a mesma planilha pelo conteúdo e pelas colunas escolhidas, não pelo nome do arquivo. */
+  const idTrabalho = (empresa, aba, cabecalho, mapa) =>
+    hash(JSON.stringify([empresa, aba.original, cabecalho, CAMPOS.map(c => (mapa[c.id] >= 0 ? mapa[c.id] : -1)), aba.linhas]));
+
+  /** Correções vindas do navegador: aceita só o que conhece e numera de novo. */
+  function validaEdicoes(lista) {
+    const boas = [];
+    for (const e of Array.isArray(lista) ? lista : []) {
+      if (!e) continue;
+      if (typeof e.certo === "string") { boas.push({ id: boas.length + 1, certo: e.certo }); continue; }
+      if (!Array.isArray(e.linhas) || !e.linhas.length || !e.linhas.every(Number.isInteger) || !e.campos) continue;
+      const campos = {};
+      for (const c of EDITAVEIS) if (typeof e.campos[c] === "string" && e.campos[c]) campos[c] = e.campos[c];
+      if (Object.keys(campos).length) boas.push({ id: boas.length + 1, linhas: [...e.linhas], campos, motivo: typeof e.motivo === "string" ? e.motivo : "" });
+    }
+    return boas;
+  }
 
   function aplica(linhas, mapa, edicoes) {
     const novas = linhas.map(l => ({ n: l.n, c: [...l.c] }));
@@ -657,9 +706,9 @@
   }
 
   /** Confere já com as correções. Devolve também o que mudou, os avisos aceitos e as correções que ainda valem. */
-  function confereCorrigida(linhas, mapa, contas, edicoes) {
+  function confereCorrigida(linhas, mapa, contas, edicoes, opcoes) {
     const feito = aplica(linhas, mapa, edicoes);
-    const res = confere(feito.linhas, mapa, contas);
+    const res = confere(feito.linhas, mapa, contas, opcoes);
     const certos = new Map(edicoes.filter(e => e.certo).map(e => [e.certo, e.id]));
     const ficam = [];
     res.aceitos = [];
@@ -777,6 +826,7 @@
     const resumo = t => linhas.push(["Resumo", t, "", "", "", "", "", "", "", "", "", ""]);
     resumo(`Empresa: ${empresa}. Planilha: ${arquivo}.`);
     resumo(`Lançamentos: ${res.quantidade}. Total: R$ ${formataReais(res.total)}. Erros: ${res.erros}. Avisos: ${res.avisos}.`);
+    if (res.mes) resumo(`Mês do fechamento: ${res.mes}.`);
     if (res.foraDoTotal) resumo(`Total incompleto: ${plural(res.foraDoTotal, "linha ficou", "linhas ficaram")} de fora por data ou valor ilegível.`);
     if (res.mudancas && res.mudancas.length) resumo(`Conferida já com ${plural(res.mudancas.length, "correção feita", "correções feitas")} na página. Veja a lista de mudanças.`);
     if (res.aceitos && res.aceitos.length) resumo(`${plural(res.aceitos.length, "aviso marcado", "avisos marcados")} como certo por quem conferiu: ${res.aceitos.map(a => a.problema.titulo).join("; ")}.`);
@@ -862,6 +912,7 @@
     CAMPOS, MODELO_DA_CASA, texto, inteiro, normal, dataDoExcel, leData, leValor, formataReais, decodifica, leCsv, leArquivo,
     lePlano, achaCabecalho, sugereColunas, assinatura, letraColuna, validaMapa, limpa, confere, plural,
     celulaCsv, relatorioCsv, geraTxt, validaEmpresas, aproveitaEmpresas, naoConferidos, SEM_TOTALIZADORAS, compacta, expande,
-    chaveAviso, confereCorrigida, buscaContas, planilhaCorrigida, mudancasCsv, sequenciasNoTxt, semHistoricoNoTxt
+    chaveAviso, confereCorrigida, buscaContas, planilhaCorrigida, mudancasCsv, sequenciasNoTxt, semHistoricoNoTxt,
+    chaveMes, mostraMes, idTrabalho, validaEdicoes
   };
 });

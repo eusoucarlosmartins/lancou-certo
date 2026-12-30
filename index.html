@@ -31,7 +31,7 @@
     <button type="button" id="sair-exemplo" class="botao">Sair do exemplo</button>
   </div>
 
-  <p id="em-correcao" class="nota nota-aviso" hidden>Você tem mudanças nesta planilha. Para trocar de plano, planilha ou colunas, baixe o que precisa e use <strong>Descartar tudo</strong>, no resultado.</p>
+  <p id="em-correcao" class="nota nota-aviso" hidden><strong>Este navegador não deixou salvar as mudanças desta planilha.</strong> Para trocar de plano, planilha ou colunas, baixe o que precisa e use <strong>Descartar tudo</strong>, no resultado.</p>
 
   <section id="passo-plano" class="passo" aria-labelledby="t-plano">
     <h2 id="t-plano"><span class="numero" aria-hidden="true">1</span>Plano de contas</h2>
@@ -69,6 +69,12 @@
           <span class="arquivo"><input type="file" id="arquivo-copia" accept=".json"><label for="arquivo-copia" class="botao">Importar cópia</label></span>
         </div>
       </details>
+      <details id="trabalhos" hidden>
+        <summary id="t-trabalhos"></summary>
+        <p>Guardamos neste navegador as correções e os avisos marcados como certos, por 90 dias. A planilha não é guardada: para continuar, escolha o mesmo arquivo. Em computador compartilhado, apague ao terminar.</p>
+        <ul id="lista-trabalhos" class="lista"></ul>
+        <div class="acoes"><button type="button" id="apagar-trabalhos" class="botao perigo">Apagar todas</button></div>
+      </details>
     </div>
   </section>
 
@@ -93,6 +99,11 @@
         <fieldset><legend>Necessárias</legend><div class="grade" id="obrigatorias"></div></fieldset>
         <fieldset><legend>Opcionais</legend><div class="grade" id="opcionais"></div></fieldset>
         <p id="nao-conferimos" class="nota nota-aviso" hidden></p>
+        <div class="grade">
+          <div class="campo"><label for="mes">Mês do fechamento</label><select id="mes" aria-describedby="ajuda-mes"></select></div>
+        </div>
+        <p id="ajuda-mes" class="apoio">Avisamos se houver data fora desse mês.</p>
+        <p id="ha-trabalho" class="nota nota-feito" hidden></p>
         <p class="apoio">Datas em texto são lidas como dia/mês/ano: 03/04/2026 é 3 de abril. Se a planilha usa mês/dia, corrija antes.</p>
         <p id="erro-colunas" class="erro-campo" role="alert"></p>
         <button type="submit" class="botao principal">Conferir planilha</button>
@@ -109,8 +120,9 @@
       <p id="feito" class="nota nota-feito" role="status" hidden></p>
       <section id="mudancas" class="painel" aria-labelledby="t-mudancas" hidden>
         <h3 id="t-mudancas" tabindex="-1"></h3>
-        <ul id="lista-mudancas"></ul>
-        <p class="apoio">O arquivo original não muda. A planilha corrigida é um arquivo novo, com os mesmos dados e fórmulas; cores, larguras e macros podem se perder. Nada disso fica salvo: baixe antes de fechar a página.</p>
+        <ul id="lista-mudancas" class="lista"></ul>
+        <p class="apoio">O arquivo original não muda. A planilha corrigida é um arquivo novo, com os mesmos dados e fórmulas; cores, larguras e macros podem se perder.</p>
+        <p class="apoio" id="onde-salva"></p>
         <div class="acoes">
           <button type="button" id="baixar-corrigida" class="botao principal">Baixar planilha corrigida</button>
           <button type="button" id="baixar-mudancas" class="botao">Baixar lista de mudanças</button>
@@ -118,7 +130,7 @@
         </div>
       </section>
       <div id="corrigida" class="faixa nota">
-        <p>Conta e histórico você corrige aqui mesmo. Data, valor e fornecedor, corrija no Excel, salve e escolha o arquivo de novo.</p>
+        <p id="texto-corrigida"></p>
         <span class="arquivo"><input type="file" id="arquivo-corrigido" accept=".xls,.xlsx,.xlsm,.csv"><label for="arquivo-corrigido" class="botao">Escolher o arquivo de novo</label></span>
       </div>
       <div class="barra">

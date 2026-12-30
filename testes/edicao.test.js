@@ -163,3 +163,44 @@ test("falta de histórico acompanha o TXT mesmo marcada como certa", () => {
   assert.deepEqual(R.semHistoricoNoTxt(lanca({ 8: "..." })), [2]);
   assert.deepEqual(R.semHistoricoNoTxt(lanca()), []);
 });
+
+test("mês do fechamento: avisa o que está fora, mesmo com a planilha inteira no mês errado", () => {
+  const c = d => ["1", d, "710", "10", "10,00", "25", "Loja", "de", "Papel"];
+  const r = (ds, opcoes) => R.confereCorrigida(ds.map((d, i) => ({ n: i + 2, c: c(d) })).map((l, i) => (l.c[0] = String(i + 1), l)), R.MODELO_DA_CASA, contas, [], opcoes);
+  assert.deepEqual(tipos(r(["05/03/2026", "06/03/2026"], { mes: "2026-03" })), []);
+  assert.deepEqual(tipos(r(["05/03/2026", "06/03/2026"])), []);
+  const todas = r(["05/03/2026", "06/03/2026"], { mes: "2026-02" });
+  assert.deepEqual(tipos(todas), ["fora-do-mes"]);
+  assert.match(todas.problemas[0].explica, /^Nenhum pagamento está em 02\/2026\. 03\/2026: 2 lançamentos\.$/);
+  assert.deepEqual(todas.foraDoMes, [2, 3]);
+  assert.deepEqual(r(["05/03/2026", "06/03/2025"], { mes: "2026-03" }).foraDoMes, [3]);
+  assert.deepEqual(tipos(r(["05/03/2026", "06/04/2026"])), ["meses"]);
+});
+
+test("data futura: hoje passa, amanhã avisa", () => {
+  const hoje = { ano: 2026, mes: 3, dia: 5 };
+  const r = d => tipos(R.confere([{ n: 2, c: ["1", d, "710", "10", "10,00", "25", "Loja", "de", "Papel"] }], R.MODELO_DA_CASA, contas, { hoje }));
+  assert.deepEqual(r("05/03/2026"), []);
+  assert.deepEqual(r("06/03/2026"), ["data-futura"]);
+});
+
+test("a planilha é reconhecida pelo conteúdo, pelas colunas e pela empresa", () => {
+  const aba = Exemplo.abas[0], id = (e, a, m) => R.idTrabalho(e, a, 0, m);
+  assert.equal(id("E", aba, mapa), id("E", JSON.parse(JSON.stringify(aba)), { ...mapa }));
+  const outra = JSON.parse(JSON.stringify(aba));
+  outra.linhas[1].c[4] = 184.91;
+  const ids = [id("E", aba, mapa), id("F", aba, mapa), id("E", outra, mapa), id("E", aba, { ...mapa, credito: -1 })];
+  assert.equal(new Set(ids).size, 4);
+});
+
+test("mudanças salvas: não levam fornecedor nem valor, e o que estiver danificado é ignorado", () => {
+  const p = confere([]).problemas.find(x => x.tipo === "identicos");
+  const salvas = JSON.parse(JSON.stringify([troca(7, [8], { debito: "501" }), { id: 9, certo: R.chaveAviso(p) }]));
+  assert.doesNotMatch(JSON.stringify(salvas), /Inventado|59,90/);
+  const voltam = R.validaEdicoes([null, 3, { linhas: "x", campos: {} }, { linhas: [1], campos: { valor: "9" } }, ...salvas]);
+  assert.deepEqual(voltam.map(e => e.id), [1, 2]);
+  const r = confere(voltam);
+  assert.equal(r.mudancas.length, 1);
+  assert.equal(r.aceitos.length, 1);
+  assert.deepEqual(R.validaEdicoes("lixo"), []);
+});

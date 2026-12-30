@@ -10,7 +10,7 @@
   const estado = {
     empresas: [], ativa: "", exemplo: false, planoLido: null,
     arquivo: "", abas: null, aba: 0, cabecalho: -1, mapa: {}, lembrado: false, resultado: null, nomeEmpresa: "", filtro: "tudo",
-    bytes: null, contas: [], edicoes: []
+    bytes: null, contas: [], edicoes: [], mes: "", idTrabalho: "", salvo: true
   };
   let soMemoria = false; // o que está na tela é mais novo que o salvo
   let naoGrava = false;  // gravar apagaria dados danificados sem cópia
@@ -123,6 +123,72 @@
         : "Este navegador não deixou salvar os planos. Você pode usar a página normalmente, mas o plano some ao fechar. Para guardar, use Exportar cópia.");
     }
   }
+
+  // ---------- Mudanças salvas (só as correções; a planilha nunca é gravada) ----------
+
+  const CHAVE_TRABALHOS = CHAVE + ":mudancas", DIAS_GUARDADOS = 90;
+
+  function leTrabalhos() {
+    let d = null;
+    try { d = JSON.parse(window.localStorage.getItem(CHAVE_TRABALHOS)); } catch (e) { /* sem acesso ou danificado: recomeça vazio */ }
+    const limite = Date.now() - DIAS_GUARDADOS * 86400000, trabalhos = new Map();
+    for (const [id, t] of Object.entries(d && typeof d === "object" ? d : {})) {
+      if (!t || typeof t.empresa !== "string" || typeof t.arquivo !== "string" || !(t.quando > limite)) continue;
+      const edicoes = R.validaEdicoes(t.edicoes);
+      if (edicoes.length) trabalhos.set(id, { empresa: t.empresa, arquivo: t.arquivo, quando: t.quando, mes: typeof t.mes === "string" ? t.mes : "", edicoes });
+    }
+    return trabalhos;
+  }
+
+  /** Relê antes de gravar, por causa de outras abas da página. Devolve se gravou. */
+  function alteraTrabalhos(muda) {
+    const t = leTrabalhos();
+    muda(t);
+    try {
+      if (t.size) window.localStorage.setItem(CHAVE_TRABALHOS, JSON.stringify(Object.fromEntries(t)));
+      else window.localStorage.removeItem(CHAVE_TRABALHOS);
+      return true;
+    } catch (e) {
+      return false;
+    } finally {
+      desenhaTrabalhos();
+    }
+  }
+
+  const idAtual = () => R.idTrabalho(estado.ativa, estado.abas[estado.aba], estado.cabecalho, estado.mapa);
+
+  function guardaTrabalho() {
+    if (estado.exemplo) return;
+    const { idTrabalho, nomeEmpresa: empresa, arquivo, mes, edicoes } = estado;
+    estado.salvo = alteraTrabalhos(t => {
+      if (edicoes.length) t.set(idTrabalho, { empresa, arquivo, mes, quando: Date.now(), edicoes });
+      else t.delete(idTrabalho);
+    });
+  }
+
+  const dia = quando => new Date(quando).toLocaleDateString("pt-BR");
+  const naoSalvo = () => estado.edicoes.length > 0 && !estado.exemplo && !estado.salvo;
+
+  function desenhaTrabalhos() {
+    const todos = [...leTrabalhos()].sort((a, b) => b[1].quando - a[1].quando);
+    $("trabalhos").hidden = !todos.length;
+    $("t-trabalhos").textContent = `Correções salvas neste navegador (${todos.length})`;
+    $("lista-trabalhos").replaceChildren(...todos.map(([id, t]) => {
+      const texto = `${t.arquivo}, ${t.empresa}: ${R.plural(t.edicoes.length, "mudança", "mudanças")}, em ${dia(t.quando)}`;
+      return el("li", {}, el("span", { textContent: texto }), botao("Apagar", () => apagaTrabalhos([id], `Apagar as correções de ${t.arquivo} (${t.empresa})?`), `Apagar: ${texto}`));
+    }));
+  }
+
+  async function apagaTrabalhos(ids, pergunta) {
+    if (!(await confirma(`${pergunta} Não dá para desfazer. Os arquivos que você já baixou continuam no computador.`, "Apagar"))) return;
+    const aberto = estado.resultado && ids.includes(estado.idTrabalho);
+    const gravou = alteraTrabalhos(t => ids.forEach(id => t.delete(id)));
+    if (!gravou) { recado("Não foi possível apagar. Tente de novo.", "erro"); return; }
+    if (aberto) limpaResultado();
+    desenhaRetomada();
+    recado("Correções apagadas deste navegador.");
+  }
+  $("apagar-trabalhos").addEventListener("click", () => apagaTrabalhos([...leTrabalhos().keys()], "Apagar todas as correções salvas neste navegador?"));
 
   const empresaAtiva = () => estado.empresas.find(e => e.nome === estado.ativa) || null;
   const mesmoNome = (a, b) => a.toLocaleLowerCase("pt-BR") === b.toLocaleLowerCase("pt-BR");
@@ -249,8 +315,9 @@
 
   $("excluir").addEventListener("click", async () => {
     const nome = estado.ativa;
-    if (!(await confirma(`Excluir o plano de contas de "${nome}" deste navegador? Só volta se você carregar de novo ou tiver uma cópia.`, "Excluir plano"))) return;
+    if (!(await confirma(`Excluir o plano de contas de "${nome}" deste navegador? Só volta se você carregar de novo ou tiver uma cópia. As correções salvas dessa empresa também serão apagadas.`, "Excluir plano"))) return;
     altera(() => { estado.empresas = estado.empresas.filter(e => e.nome !== nome); });
+    alteraTrabalhos(ts => { for (const [id, t] of ts) if (t.empresa === nome) ts.delete(id); });
     trocouEmpresa();
     $(estado.empresas.length ? "empresa" : "arquivo-plano").focus();
   });
@@ -310,7 +377,36 @@
     $("cabecalho").replaceChildren(el("option", { value: -1, textContent: "Não tem linha de títulos" }),
       ...linhas.slice(0, 20).map((l, k) => el("option", { value: k, textContent: `Linha ${l.n}: ${resumoLinha(l)}` })));
     $("cabecalho").value = estado.cabecalho;
+    const t = e && leTrabalhos().get(idAtual());
+    estado.mes = t ? t.mes : "";
     desenhaColunas();
+  }
+
+  function desenhaMes() {
+    const meses = new Set(), hoje = new Date(), col = estado.mapa.data;
+    for (let i = 0; i < 24; i++) {
+      const d = new Date(hoje.getFullYear(), hoje.getMonth() - i, 1);
+      meses.add(R.chaveMes({ ano: d.getFullYear(), mes: d.getMonth() + 1 }));
+    }
+    if (col >= 0) for (const l of estado.abas[estado.aba].linhas.slice(estado.cabecalho + 1)) {
+      const d = R.leData(l.c[col]);
+      if (d) meses.add(R.chaveMes(d));
+    }
+    if (estado.mes && estado.mes !== "varios") meses.add(estado.mes);
+    $("mes").replaceChildren(el("option", { value: "", textContent: "Escolha o mês" }), el("option", { value: "varios", textContent: "Vários meses" }),
+      ...[...meses].sort().reverse().map(m => el("option", { value: m, textContent: R.mostraMes(m) })));
+    $("mes").value = estado.mes;
+  }
+  $("mes").addEventListener("change", ev => {
+    estado.mes = ev.target.value;
+    limpaResultado();
+    $("erro-colunas").textContent = "";
+  });
+
+  function desenhaRetomada() {
+    const t = !estado.exemplo && empresaAtiva() && estado.abas && leTrabalhos().get(idAtual());
+    $("ha-trabalho").hidden = !t;
+    if (t) $("ha-trabalho").textContent = `Você já trabalhou nesta planilha em ${dia(t.quando)}. Ao conferir, ${t.edicoes.length === 1 ? "a mudança feita volta" : `as ${t.edicoes.length} mudanças feitas voltam`}.`;
   }
 
   function sugere() {
@@ -350,6 +446,8 @@
 
   function desenhaPrevia(colunas) {
     const linhas = estado.abas[estado.aba].linhas, cab = estado.cabecalho;
+    desenhaMes();
+    desenhaRetomada();
     const falta = R.naoConferidos(estado.mapa);
     $("nao-conferimos").textContent = falta;
     $("nao-conferimos").hidden = !falta;
@@ -374,17 +472,20 @@
 
   /** Planilha corrigida: mesma aba e mesmas colunas de antes, confere direto. */
   function planilhaCorrigida(bytes, nome) {
-    const abaAntes = estado.abas[estado.aba].nome;
+    const abaAntes = estado.abas[estado.aba].nome, { mes } = estado, marcas = estado.edicoes.filter(e => e.certo);
     planilhaLida(bytes, nome);
     const i = estado.abas.findIndex(a => a.nome === abaAntes);
     if (i > 0) abreAba(i);
-    if (estado.lembrado && i >= 0) { confereComAtiva(); return; }
+    if (!estado.mes) { estado.mes = mes; desenhaMes(); }
+    if (estado.lembrado && i >= 0 && estado.mes) { confereComAtiva(marcas); return; }
     recado("As abas ou os títulos mudaram. Confira as colunas no passo 2 e clique em Conferir planilha.", "aviso");
     $("arquivo-planilha").focus();
   }
 
-  function confereComAtiva() {
+  /** marcas: avisos aceitos na versão anterior do arquivo; só valem para aviso idêntico. */
+  function confereComAtiva(marcas) {
     const problemas = R.validaMapa(estado.mapa);
+    if (!estado.mes) problemas.push("Escolha o mês do fechamento.");
     if (problemas.length) { $("erro-colunas").textContent = problemas.join(" "); return; }
     const linhas = estado.abas[estado.aba].linhas, colunas = {}, nome = estado.ativa;
     for (const [k, v] of Object.entries(estado.mapa)) if (v >= 0) colunas[k] = v;
@@ -399,22 +500,31 @@
     }
     recado("");
     desenhaPassos();
-    confere(R.expande(empresaAtiva().contas), nome);
+    confere(R.expande(empresaAtiva().contas), nome, marcas);
   }
 
   // ---------- Passo 3: resultado ----------
 
-  function confere(contas, empresa) {
+  function confere(contas, empresa, marcas) {
     const { linhas, nome } = estado.abas[estado.aba];
     estado.contas = contas;
-    estado.edicoes = [];
-    $("feito").hidden = true;
-    recalcula();
     estado.nomeEmpresa = empresa;
+    estado.idTrabalho = estado.exemplo ? "" : idAtual();
+    estado.salvo = true;
+    const antes = estado.exemplo ? null : leTrabalhos().get(estado.idTrabalho);
+    estado.edicoes = antes ? antes.edicoes : R.validaEdicoes(marcas);
+    proximaEdicao = Math.max(proximaEdicao, estado.edicoes.length + 1);
+    recalcula();
+    const n = estado.edicoes.length;
+    if (n && (!antes || antes.mes !== estado.mes)) { guardaTrabalho(); travaPassos(); }
+    $("feito").hidden = !n;
+    if (n) $("feito").textContent = antes
+      ? `Retomamos ${R.plural(n, "mudança que você fez", "mudanças que você fez")} nesta planilha, em ${dia(antes.quando)}. Para começar do zero, use Descartar tudo.`
+      : `${R.plural(n, "aviso que você já tinha marcado como certo continua marcado", "avisos que você já tinha marcado como certos continuam marcados")}.`;
     estado.filtro = "tudo";
     const primeira = linhas[estado.cabecalho + 1];
     $("contexto").textContent = `${empresa}. Planilha ${estado.arquivo}` + (estado.abas.length > 1 ? `, aba ${nome}` : "") +
-      (primeira ? `, a partir da linha ${primeira.n}` : "") + `. Conferida em ${new Date().toLocaleDateString("pt-BR")}.`;
+      (primeira ? `, a partir da linha ${primeira.n}` : "") + (estado.resultado.mes ? `. Fechamento de ${estado.resultado.mes}` : "") + `. Conferida em ${new Date().toLocaleDateString("pt-BR")}.`;
     $("passo-resultado").hidden = $("passo-txt").hidden = false;
     desenhaResultado();
     $("t-resultado").focus({ preventScroll: true });
@@ -422,7 +532,11 @@
   }
 
   function recalcula() {
-    estado.resultado = R.confereCorrigida(estado.abas[estado.aba].linhas.slice(estado.cabecalho + 1), estado.mapa, estado.contas, estado.edicoes);
+    const d = new Date();
+    estado.resultado = R.confereCorrigida(estado.abas[estado.aba].linhas.slice(estado.cabecalho + 1), estado.mapa, estado.contas, estado.edicoes, {
+      mes: estado.mes === "varios" ? "" : estado.mes,
+      hoje: estado.exemplo ? null : { ano: d.getFullYear(), mes: d.getMonth() + 1, dia: d.getDate() }
+    });
     estado.edicoes = estado.resultado.edicoes;
     travaPassos();
   }
@@ -448,7 +562,13 @@
       i.addEventListener("change", () => { estado.filtro = v; desenhaProblemas(); });
       return el("label", {}, i, t);
     }));
-    $("corrigida").hidden = estado.exemplo || !r.problemas.length || estado.edicoes.length > 0;
+    $("corrigida").hidden = estado.exemplo || !r.problemas.length || naoSalvo();
+    $("texto-corrigida").textContent = r.mudancas.length
+      ? "Falta corrigir data, valor ou fornecedor? Baixe a planilha corrigida, ajuste nela no Excel, salve e escolha esse arquivo aqui."
+      : "Conta e histórico você corrige aqui mesmo. Data, valor e fornecedor, corrija no Excel, salve e escolha o arquivo de novo.";
+    $("onde-salva").textContent = estado.exemplo ? "No exemplo, nada fica salvo."
+      : estado.salvo ? `Suas mudanças ficam salvas só neste navegador, por ${DIAS_GUARDADOS} dias. Para continuar depois, escolha o mesmo arquivo.`
+      : "Este navegador não deixou salvar as mudanças: baixe os arquivos antes de fechar a página.";
     desenhaMudancas();
     desenhaProblemas();
     desenhaTxt();
@@ -528,16 +648,19 @@
     return b;
   }
 
-  /** Mudar plano, planilha ou colunas no meio invalidaria as correções; por isso os passos param. */
+  /** Se não deu para salvar, trocar de plano, planilha ou colunas perderia as correções; por isso os passos param. */
   function travaPassos() {
-    const trava = estado.edicoes.length > 0 && !estado.exemplo;
+    const trava = naoSalvo();
     $("passo-plano").inert = $("passo-planilha").inert = trava;
     $("em-correcao").hidden = !trava;
   }
-  window.addEventListener("beforeunload", ev => { if (estado.edicoes.length && !estado.exemplo) ev.preventDefault(); });
+  window.addEventListener("beforeunload", ev => { if (naoSalvo()) ev.preventDefault(); });
 
   function redesenha(msg, antes) {
     recalcula();
+    guardaTrabalho();
+    travaPassos();
+    desenhaRetomada();
     const r = estado.resultado;
     $("feito").textContent = `${msg} Erros: ${antes.erros} antes, ${r.erros} agora. Avisos: ${antes.avisos} antes, ${r.avisos} agora.`;
     $("feito").hidden = false;
@@ -673,7 +796,7 @@
   $("baixar-mudancas").addEventListener("click", () =>
     baixa(`${prefixo}-mudancas-${semExtensao(estado.arquivo)}.csv`, R.mudancasCsv(estado.resultado, estado.nomeEmpresa, estado.arquivo, new Date().toLocaleDateString("pt-BR")), "text/csv;charset=utf-8"));
 
-  const confirmaDescarte = () => confirma("Descartar tudo o que você mudou nesta planilha? O que você já baixou continua no computador.", "Descartar tudo");
+  const confirmaDescarte = () => confirma("Descartar tudo o que você mudou nesta planilha? As mudanças salvas no navegador também serão apagadas. O que você já baixou continua no computador.", "Descartar tudo");
   $("descartar").addEventListener("click", async () => {
     if (!(await confirmaDescarte())) return;
     const antes = estado.resultado;
@@ -688,7 +811,7 @@
   $("imprimir").addEventListener("click", () => window.print());
   $("outra").addEventListener("click", async () => {
     if (estado.exemplo) saiDoExemplo();
-    else if (estado.edicoes.length) {
+    else if (naoSalvo()) {
       if (!(await confirmaDescarte())) return;
       limpaResultado();
     }
@@ -710,6 +833,9 @@
     $("baixar-txt").disabled = conteudo === null;
     if (conteudo === null) return;
     const vazios = R.semHistoricoNoTxt(estado.resultado);
+    const { foraDoMes, mes } = estado.resultado;
+    if (foraDoMes.length) $("txt-situacao").append(el("div", { class: "nota nota-aviso" },
+      el("p", {}, el("strong", { textContent: `${fraseForaDoMes(foraDoMes, mes)}.` }), " Alguns sistemas recusam data fora do mês do fechamento.")));
     if (vazios.length) $("txt-situacao").append(el("div", { class: "nota nota-aviso" },
       el("p", {}, el("strong", { textContent: `${fraseSemHistorico(vazios)}.` }), " Alguns sistemas recusam o arquivo inteiro por isso. Escreva do que se trata cada pagamento, no aviso Histórico vazio do resultado.")));
     $("txt-situacao").append(...R.sequenciasNoTxt(estado.resultado).map(s => el("div", { class: "nota nota-aviso" },
@@ -718,9 +844,12 @@
       el("p", { textContent: s.marcada ? "Se não for isso, use Desfazer em O que você mudou e corrija a conta." : "Se não for isso, corrija a conta no aviso do resultado." }))));
   }
   const fraseSemHistorico = ls => `${R.plural(ls.length, "lançamento", "lançamentos")} sem histórico (${ls.length === 1 ? "linha" : "linhas"} ${resume(ls)})`;
+  const fraseForaDoMes = (ls, mes) => `${R.plural(ls.length, "lançamento", "lançamentos")} fora do fechamento de ${mes} (${ls.length === 1 ? "linha" : "linhas"} ${resume(ls)})`;
   $("baixar-txt").addEventListener("click", async () => {
     const suspeitas = R.sequenciasNoTxt(estado.resultado), vazios = R.semHistoricoNoTxt(estado.resultado);
     const perguntas = suspeitas.map(s => `${s.titulo}. ${s.contas.join("; ")}.`);
+    const { foraDoMes, mes } = estado.resultado;
+    if (foraDoMes.length) perguntas.push(`${fraseForaDoMes(foraDoMes, mes)}.`);
     if (vazios.length) perguntas.push(`${fraseSemHistorico(vazios)}.`);
     if (perguntas.length && !(await confirma(`${perguntas.join(" ")} Confirmou com a contabilidade?`, "Baixar mesmo assim"))) return;
     const { conteudo } = R.geraTxt(estado.resultado);
@@ -734,10 +863,10 @@
     leituras++; // uma leitura em andamento não pode cair em cima do exemplo
     fechaNovoPlano();
     recado("");
-    const { arquivo, abas, aba, cabecalho, mapa } = estado;
-    antesDoExemplo = { arquivo, abas, aba, cabecalho, mapa };
+    const { arquivo, abas, aba, cabecalho, mapa, mes } = estado;
+    antesDoExemplo = { arquivo, abas, aba, cabecalho, mapa, mes };
     const x = window.Exemplo;
-    Object.assign(estado, { exemplo: true, arquivo: x.arquivo, abas: x.abas, aba: 0, cabecalho: 0, mapa: R.sugereColunas(x.abas[0].linhas, 0) });
+    Object.assign(estado, { exemplo: true, arquivo: x.arquivo, abas: x.abas, aba: 0, cabecalho: 0, mapa: R.sugereColunas(x.abas[0].linhas, 0), mes: x.mes });
     desenhaPassos();
     confere(R.expande(x.contas), x.empresa);
   });
@@ -761,7 +890,7 @@
   document.addEventListener("drop", ev => {
     ev.preventDefault();
     const arquivo = ev.dataTransfer && ev.dataTransfer.files[0];
-    if (!(ev.target instanceof Element) || ev.target.closest("[inert]") || (estado.edicoes.length && !estado.exemplo)) return;
+    if (!(ev.target instanceof Element) || ev.target.closest("[inert]") || naoSalvo()) return;
     if (ev.target.closest("#passo-plano")) soltaPlano(arquivo);
     else if (ev.target.closest("#passo-planilha") && !$("arquivo-planilha").disabled) soltaPlanilha(arquivo);
   });
@@ -769,4 +898,5 @@
   carrega();
   if (!empresaAtiva() && estado.empresas.length) estado.ativa = estado.empresas[0].nome;
   desenhaPassos();
+  alteraTrabalhos(() => {}); // apaga de vez o que passou do prazo
 })();

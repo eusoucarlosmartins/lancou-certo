@@ -46,5 +46,5 @@
     XLSX.utils.book_append_sheet(livro, XLSX.utils.aoa_to_sheet(linhas.map(l => l.map(celula))), "Exemplo");
     return new Uint8Array(XLSX.write(livro, { type: "array", bookType: "xlsx" }));
   };
-  return { bytes, empresa: "Empresa Exemplo", arquivo: "exemplo-inventado.xlsx", contas, abas: [{ nome: "Exemplo", original: "Exemplo", linhas: linhas.map((c, i) => ({ n: i + 1, c })) }] };
+  return { bytes, mes: "2026-03", empresa: "Empresa Exemplo", arquivo: "exemplo-inventado.xlsx", contas, abas: [{ nome: "Exemplo", original: "Exemplo", linhas: linhas.map((c, i) => ({ n: i + 1, c })) }] };
 });

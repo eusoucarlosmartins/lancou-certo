@@ -15,6 +15,10 @@ As correções ficam salvas só no navegador, por 90 dias, sem a planilha. Ao es
 
 Com **Lembrar estas contas**, a página guarda a conta de cada fornecedor e histórico, em código, e avisa no mês seguinte se algo mudar. Só sugere; quem troca é a pessoa.
 
+## CNPJ e CPF
+
+Se a planilha tiver uma coluna de CNPJ ou CPF, a página faz a conta dos dígitos, inclusive do CNPJ com letras, e avisa o que não confere. Não consulta a Receita, então não diz se o número existe nem de quem é.
+
 ## Extrato do banco
 
 Depois da conferência, dá para escolher o extrato da conta em OFX e ver o que está na planilha e não saiu do banco, o que saiu e não foi lançado, datas diferentes e possíveis lotes. Compara só valor e data, e não muda nada. O extrato não é enviado nem salvo.

@@ -97,6 +97,7 @@
     if (!m || typeof m.assinatura !== "string" || !Number.isInteger(m.cabecalho) || m.cabecalho < -1 || !m.colunas) return null;
     const colunas = {};
     for (const c of R.CAMPOS) if (Number.isInteger(m.colunas[c.id]) && m.colunas[c.id] >= 0) colunas[c.id] = m.colunas[c.id];
+    if (m.colunas.cnpjCpf === -1) colunas.cnpjCpf = -1; // escolheu não usar: não sugerir de novo
     return { assinatura: m.assinatura, cabecalho: m.cabecalho, colunas };
   }
 
@@ -527,6 +528,11 @@
       estado.cabecalho = achado;
       sugere();
     }
+    if (estado.lembrado) {
+      const c = R.comCnpjCpf(linhas, estado.cabecalho, estado.mapa);
+      if (c.cnpjCpf >= 0 && estado.mapa.cnpjCpf === undefined) $("origem-colunas").append(` Agora também conferimos CNPJ e CPF: indicamos a coluna ${R.letraColuna(c.cnpjCpf)}, nas opcionais.`);
+      estado.mapa = c;
+    }
     $("cabecalho").replaceChildren(el("option", { value: -1, textContent: "Não tem linha de títulos" }),
       ...linhas.slice(0, 20).map((l, k) => el("option", { value: k, textContent: `Linha ${l.n}: ${resumoLinha(l)}` })));
     $("cabecalho").value = estado.cabecalho;
@@ -649,7 +655,7 @@
     if (!estado.mes) problemas.push("Escolha o mês do fechamento.");
     if (problemas.length) { $("erro-colunas").textContent = problemas.join(" "); return; }
     const linhas = estado.abas[estado.aba].linhas, colunas = {}, nome = estado.ativa;
-    for (const [k, v] of Object.entries(estado.mapa)) if (v >= 0) colunas[k] = v;
+    for (const [k, v] of Object.entries(estado.mapa)) if (v >= 0 || k === "cnpjCpf") colunas[k] = v;
     altera(() => {
       const e = empresaAtiva();
       if (e) e.mapa = { assinatura: R.assinatura(linhas, estado.cabecalho), cabecalho: estado.cabecalho, colunas };
@@ -739,8 +745,8 @@
       return el("label", {}, i, t);
     }));
     $("texto-corrigida").textContent = r.mudancas.length
-      ? "Falta corrigir data, valor ou fornecedor? Baixe a planilha corrigida, ajuste nela no Excel, salve e escolha esse arquivo aqui."
-      : "Conta e histórico você corrige aqui mesmo. Data, valor e fornecedor, corrija no Excel, salve e escolha o arquivo de novo.";
+      ? "Falta corrigir data, valor, fornecedor ou CNPJ? Baixe a planilha corrigida, ajuste nela no Excel, salve e escolha esse arquivo aqui."
+      : "Conta e histórico você corrige aqui mesmo. O resto, como data e valor, corrija no Excel, salve e escolha o arquivo de novo.";
     desenhaOndeSalva();
     desenhaMudancas();
     desenhaProblemas();

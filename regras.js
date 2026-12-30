@@ -16,7 +16,8 @@
     { id: "numero", nome: "Número do lançamento", obrigatorio: false },
     { id: "credito", nome: "Conta crédito", obrigatorio: false },
     { id: "codHistorico", nome: "Código do histórico", obrigatorio: false },
-    { id: "de", nome: "Palavra de ligação (\"de\")", obrigatorio: false }
+    { id: "de", nome: "Palavra de ligação (\"de\")", obrigatorio: false },
+    { id: "cnpjCpf", nome: "CNPJ ou CPF do fornecedor", obrigatorio: false } // só confere; não vai para o TXT
   ];
   const MODELO_DA_CASA = { numero: 0, data: 1, debito: 2, credito: 3, valor: 4, codHistorico: 5, fornecedor: 6, de: 7, historico: 8 };
 
@@ -104,6 +105,45 @@
     const n = Math.abs(centavos);
     const reais = String(Math.floor(n / 100)).replace(/\B(?=(\d{3})+$)/g, ".");
     return `${centavos < 0 ? "-" : ""}${reais},${dois(n % 100)}`;
+  }
+
+  // ---------- CNPJ e CPF ----------
+
+  /** Dígito pelo módulo 11; letra vale o código ASCII menos 48, a regra do CNPJ com letras. */
+  function digito(s, pesoMaximo) {
+    let soma = 0, peso = 2;
+    for (let i = s.length - 1; i >= 0; i--) {
+      soma += (s.charCodeAt(i) - 48) * peso;
+      peso = peso === pesoMaximo ? 2 : peso + 1;
+    }
+    return soma % 11 < 2 ? "0" : String(11 - soma % 11);
+  }
+  const fecha = (s, pesoMaximo) => {
+    const base = s.slice(0, -2), um = digito(base, pesoMaximo);
+    return !/^(.)\1*$/.test(s) && s.endsWith(um + digito(base + um, pesoMaximo));
+  };
+  const cpfCerto = s => /^\d{11}$/.test(s) && fecha(s, 11);
+  const cnpjCerto = s => /^[0-9A-Z]{12}\d\d$/.test(s) && fecha(s, 9);
+
+  /**
+   * Confere só os dígitos: não diz se o número existe nem de quem é. Devolve { codigo, motivo }; codigo vazio é
+   * célula sem número, e motivo vazio é número que fecha. O motivo não repete o número, porque CPF é dado pessoal.
+   */
+  function leCnpjCpf(v) {
+    const escrito = inteiro(v);
+    if (erroExcel(v)) return { codigo: escrito, motivo: `A célula tem erro do Excel: ${escrito}` };
+    const codigo = escrito.normalize("NFKC").toUpperCase().replace(/^(CNPJ|CPF)(\s*\/\s*(CNPJ|CPF))?(?![0-9A-Z])[\s:]*/, "").replace(/[\s.\/\-\u2010-\u2015]/g, "");
+    if (!codigo || cpfCerto(codigo) || cnpjCerto(codigo)) return { codigo, motivo: "" };
+    // O Excel tira os zeros do começo quando a célula é número
+    if (/^\d{1,13}$/.test(escrito) && (cpfCerto(codigo.padStart(11, "0")) || cnpjCerto(codigo.padStart(14, "0")))) return { codigo, motivo: "" };
+    const n = codigo.length;
+    return { codigo, motivo: /^\d+([.,]\d+)?E\+?\d+$/i.test(escrito) ? "O Excel abreviou o número. Formate a célula como texto e digite de novo"
+      : codigo.includes("*") ? "Está incompleto, com asteriscos"
+      : !/\d/.test(codigo) ? "Não tem número"
+      : /^(.)\1*$/.test(codigo) ? "É um algarismo só, repetido"
+      : /^\d{11}$/.test(codigo) || /^[0-9A-Z]{12}\d\d$/.test(codigo) ? "Os dois últimos dígitos não combinam com o resto do número"
+      : n === 14 ? "No CNPJ, os dois últimos precisam ser algarismos, e o resto, só letras e algarismos"
+      : `Tem ${plural(n, "caractere", "caracteres")}, sem contar pontos e traços. CNPJ tem 14 e CPF tem 11` };
   }
 
   // ---------- Leitura de arquivos ----------
@@ -307,7 +347,9 @@
     fornecedor: ["fornecedor", "nome do fornecedor", "favorecido", "beneficiario", "razao social", "nome"],
     historico: ["historico", "complemento do historico", "complemento", "descricao", "observacao"],
     numero: ["numero do lancamento", "n do lancamento", "no do lancamento", "lancamento", "numero", "num", "no", "n", "item"],
-    de: ["de"]
+    de: ["de"],
+    cnpjCpf: ["", " do fornecedor", " fornecedor", " do favorecido", " favorecido", " do beneficiario", " beneficiario"]
+      .flatMap(fim => ["cnpj cpf", "cpf cnpj", "cnpj ou cpf", "cpf ou cnpj", "cnpj", "cpf"].map(t => t + fim))
   };
 
   function pareceCabecalho(linha) {
@@ -343,7 +385,7 @@
     linhas.slice(0, 20).forEach((l, i) => {
       if (!pareceCabecalho(l)) return;
       const mapa = porTitulo(l.c);
-      const n = Object.keys(mapa).filter(k => k !== "de").length;
+      const n = Object.keys(mapa).filter(k => k !== "de" && k !== "cnpjCpf").length;
       if (n > pontos) { pontos = n; melhor = i; }
     });
     return melhor;
@@ -352,9 +394,16 @@
   function sugereColunas(linhas, cabecalho) {
     if (cabecalho >= 0) {
       const c = linhas[cabecalho].c;
-      return ehModeloDaCasa(c) ? { ...MODELO_DA_CASA } : porTitulo(c);
+      return ehModeloDaCasa(c) ? comCnpjCpf(linhas, cabecalho, MODELO_DA_CASA) : porTitulo(c);
     }
     return pareceDadosDaCasa(linhas) ? { ...MODELO_DA_CASA } : {};
+  }
+
+  /** Completa um mapa em que ninguém escolheu ainda a coluna de CNPJ ou CPF; -1 é escolha de não usar. */
+  function comCnpjCpf(linhas, cabecalho, mapa) {
+    if (mapa.cnpjCpf !== undefined || !(cabecalho >= 0)) return { ...mapa };
+    const i = porTitulo(linhas[cabecalho].c).cnpjCpf;
+    return i === undefined || Object.values(mapa).includes(i) ? { ...mapa } : { ...mapa, cnpjCpf: i };
   }
 
   /** Código curto que identifica um texto sem revelar o conteúdo. */
@@ -460,6 +509,7 @@
     "debito-igual-credito": ["Conta débito igual à conta crédito", "O lançamento se anula: tira e põe na mesma conta. Escolha a conta débito certa. Se a errada for a conta crédito, corrija na planilha."],
     "texto-longo": ["Texto longo para importar", `No TXT, fornecedor e histórico vão juntos. Com mais de ${TEXTO_LONGO} caracteres, alguns sistemas contábeis cortam ou recusam o texto. Encurte o histórico ou confirme o limite com a contabilidade.`],
     "data-futura": ["Data que ainda não chegou", "Um pagamento feito não pode ter data futura. Confira o dia, o mês e o ano no comprovante e corrija na planilha."],
+    cnpjCpf: ["CNPJ ou CPF que não confere", "Compare com a nota ou o boleto e corrija na planilha. A página só faz a conta dos dígitos: não sabe se o número existe nem se é deste fornecedor. Isso não vai para o TXT."],
     meses: ["Datas em mais de um mês", "Confira se estes pagamentos são mesmo deste fechamento. A lista mostra os que estão fora do mês com mais lançamentos."]
   };
   for (const k of ["debito", "credito"]) {
@@ -495,7 +545,7 @@
     const { plano, achaConta, nomeConta } = indicePlano(contas);
     const tem = campo => mapa[campo] >= 0;
     const problemas = [], porTipo = new Map(), registros = [];
-    let soltas = 0;
+    let soltas = 0, semCnpjCpf = 0;
     const item = (r, qual, detalhe) => {
       const conta = qual === "credito" ? r.credito : r.debito;
       return { linha: r.linha, numero: r.numero, data: r.data ? texto(r.data) : r.dataTexto, fornecedor: r.fornecedor,
@@ -525,7 +575,7 @@
       };
       if (!r.dataTexto && !r.debito && !r.fornecedor) { soltas++; aponta("erro", "linha-solta", r); continue; }
       registros.push(r);
-      const comErro = CAMPOS.filter(x => erroExcel(cel(x.id)));
+      const comErro = CAMPOS.filter(x => x.id !== "cnpjCpf" && erroExcel(cel(x.id)));
       const ruim = campo => comErro.some(x => x.id === campo);
       if (comErro.length) aponta("erro", "erro-excel", r, null, comErro.map(x => `${x.nome}: ${inteiro(cel(x.id))}`).join("; "));
       r.numeroRuim = ruim("numero");
@@ -556,7 +606,17 @@
       if (tem("credito") && r.debito === r.credito && plano.has(r.debito) && !plano.get(r.debito).totalizadora) aponta("erro", "debito-igual-credito", r, "debito");
       if (!temTexto(r.histLimpo)) aponta("aviso", "historico-vazio", r);
       if (complemento(r).length > TEXTO_LONGO) aponta("aviso", "texto-longo", r, null, `${complemento(r).length} caracteres`);
+      if (tem("cnpjCpf")) {
+        const { codigo, motivo } = leCnpjCpf(cel("cnpjCpf"));
+        if (!codigo) semCnpjCpf++;
+        if (motivo) {
+          aponta("aviso", "cnpjCpf", r, null, motivo);
+          porTipo.get("cnpjCpf").itens.at(-1).codigo = codigo; // só para chaveAviso: número trocado traz o aviso de volta
+        }
+      }
     }
+    const cnpjRuins = porTipo.get("cnpjCpf");
+    if (cnpjRuins && registros.length > 1 && cnpjRuins.quantidade * 2 > registros.length) cnpjRuins.explica = "Mais da metade não confere. Veja se a coluna escolhida no passo 2 é a certa.";
 
     const legiveis = registros.filter(r => r.data && r.centavos !== null);
     const total = legiveis.reduce((s, r) => s + r.centavos, 0);
@@ -666,6 +726,7 @@
     const ressalvas = [];
     if (naoConferidos(mapa)) ressalvas.push(naoConferidos(mapa));
     if (contas.length && !contas.some(c => c.totalizadora)) ressalvas.push(SEM_TOTALIZADORAS);
+    if (semCnpjCpf) ressalvas.push(`Não conferimos o CNPJ ou CPF de ${plural(semCnpjCpf, "lançamento, porque a célula está vazia", "lançamentos, porque a célula está vazia")}.`);
     if (soltas) ressalvas.push(`${plural(soltas, "linha sem data, conta e fornecedor não foi contada", "linhas sem data, conta e fornecedor não foram contadas")} como lançamento.`);
     return {
       soltas, ressalvas, reconhecidos, mes: nomeMes, foraDoMes: foraDoMes.map(r => r.linha),
@@ -713,11 +774,14 @@
   const EDITAVEIS = ["debito", "credito", "historico"];
 
   /** Se algum lançamento ou conta do aviso mudar, a chave muda e o aviso volta. É um código, para não salvar nomes nem valores. */
-  const chaveAviso = p => hash(JSON.stringify([p.tipo, p.titulo, p.itens.map(i => [i.linha, i.data, i.fornecedor, i.valor, i.conta, i.historico])]));
+  const chaveAviso = p => hash(JSON.stringify([p.tipo, p.titulo, p.itens.map(i => [i.linha, i.data, i.fornecedor, i.valor, i.conta, i.historico, ...(i.codigo ? [i.codigo] : [])])]));
 
-  /** Reconhece a mesma planilha pelo conteúdo e pelas colunas escolhidas, não pelo nome do arquivo. */
+  /**
+   * Reconhece a mesma planilha pelo conteúdo e pelas colunas escolhidas, não pelo nome do arquivo. CNPJ ou CPF fica
+   * de fora: não muda as correções, e quem passar a usar a coluna continua no mesmo trabalho salvo.
+   */
   const idTrabalho = (empresa, aba, cabecalho, mapa) =>
-    hash(JSON.stringify([empresa, aba.original, cabecalho, CAMPOS.map(c => (mapa[c.id] >= 0 ? mapa[c.id] : -1)), aba.linhas]));
+    hash(JSON.stringify([empresa, aba.original, cabecalho, CAMPOS.filter(c => c.id !== "cnpjCpf").map(c => (mapa[c.id] >= 0 ? mapa[c.id] : -1)), aba.linhas]));
 
   /** Reconhece a aba pelo conteúdo, sem depender das colunas: serve para achar o trabalho salvo ao reabrir. */
   const idFolha = aba => hash(JSON.stringify([aba.original, aba.linhas]));
@@ -1049,7 +1113,7 @@
 
   return {
     CAMPOS, MODELO_DA_CASA, texto, inteiro, normal, dataDoExcel, leData, leValor, formataReais, decodifica, leCsv, leArquivo,
-    lePlano, achaCabecalho, sugereColunas, assinatura, letraColuna, validaMapa, limpa, confere, plural,
+    lePlano, achaCabecalho, sugereColunas, comCnpjCpf, leCnpjCpf, assinatura, letraColuna, validaMapa, limpa, confere, plural,
     celulaCsv, relatorioCsv, geraTxt, validaEmpresas, aproveitaEmpresas, naoConferidos, SEM_TOTALIZADORAS, compacta, expande,
     chaveAviso, confereCorrigida, buscaContas, planilhaCorrigida, mudancasCsv, sequenciasNoTxt, semHistoricoNoTxt,
     chaveMes, mostraMes, idTrabalho, validaEdicoes, idFolha, aplica, levaEdicoes, aprende, juntaMemoria, memoriaParaJson, memoriaDeJson

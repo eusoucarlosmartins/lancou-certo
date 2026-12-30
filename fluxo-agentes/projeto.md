@@ -41,6 +41,7 @@ Atualizado em: 30/12/2026
 | 30/12/2026 | Faixa presa no alto diz o que falta para o TXT; correção não tira a pessoa do lugar | Avaliação de UX: o botão do TXT ficava a seis telas do resultado |
 | 30/12/2026 | Botão verde só no próximo passo; nenhum "certo" verde na situação | Verde ali daria confiança falsa: aviso pode continuar aberto |
 | 30/12/2026 | Documento: quem marca é a pessoa; o resumo conta os não marcados e diz que não é aprovação | A página não vê os documentos, e a contabilidade decide quais servem |
+| 30/12/2026 | CNPJ ou CPF que não confere é aviso, não erro; o número não é repetido na tela de avisos nem nos relatórios | Não vai para o TXT, e CPF é dado pessoal |
 | 30/12/2026 | Publicar exige um "sim" próprio | Os pacotes 2 e 3 foram ao ar sem essa pergunta |
 
 ## Em aberto
@@ -51,6 +52,7 @@ Atualizado em: 30/12/2026
 - A memória pode juntar números que parecem data, como "Contrato 10/25" e "Contrato 11/26".
 - Extrato: compara só valor e data, não o nome; conta repetida no mesmo OFX é comparada uma por vez; ainda não testado com arquivo real de banco.
 - TXT baixado: a página só lembra do último. Ao voltar a uma planilha já baixada, não mostra que o TXT dela já foi baixado; ao trocar o mês e reenviar com outro nome, deixa de dizer "não use".
+- CNPJ e CPF: só a conta dos dígitos, sem consulta. Número sem os zeros do começo é aceito se fechar com eles; com isso, cerca de 1 em 100 números cortados pode passar. Lê uma coluna só.
 - Resumo: só reconhece o último TXT baixado, e só até recarregar, trocar de empresa ou abrir o exemplo.
 - Não testado: Firefox, Safari, celular físico e importação em sistema contábil.
 

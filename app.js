@@ -656,7 +656,7 @@
       ? `Retomamos ${R.plural(n, "mudança que você fez", "mudanças que você fez")} nesta planilha, em ${dia(antes.quando)}. Para começar do zero, use Descartar tudo.`
       : `${R.plural(n, "mudança que você fez continua valendo", "mudanças que você fez continuam valendo")} neste arquivo.`);
     if (levadas && antes && levadas.de !== estado.idTrabalho && levadas.edicoes.length + levadas.perdidas.length) frases.push("As mudanças feitas no arquivo anterior não foram somadas a estas.");
-    else if (levadas && !antes && levadas.perdidas.length) frases.push(`Atenção: não levamos a correção de conta ou histórico ${levadas.perdidas.length === 1 ? "da linha" : "das linhas"} ${resume(levadas.perdidas)} do arquivo anterior, porque o lançamento mudou ou há outros parecidos. Corrija de novo o que faltar.`);
+    else if (levadas && !antes && levadas.perdidas.length) frases.push(`Atenção: não levamos a correção de conta ou histórico ${levadas.perdidas.length === 1 ? "da linha" : "das linhas"} ${resume(levadas.perdidas)} do arquivo anterior, porque o lançamento mudou ou há outros parecidos. Confira se ela já está no arquivo novo; se não estiver, corrija de novo.`);
     $("feito").hidden = !frases.length;
     $("feito").textContent = frases.join(" ");
     estado.filtro = "tudo";

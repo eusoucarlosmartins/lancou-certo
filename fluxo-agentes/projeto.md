@@ -39,9 +39,14 @@ Atualizado em: 30/12/2026
 ## Em aberto
 - Nome do sistema contábil, limite do histórico e importação do TXT em empresa de teste.
 
+## Limites conhecidos
+- Ao trocar o arquivo depois de apagar, incluir ou renumerar linhas, lançamentos muito parecidos ainda podem se confundir. É raro, mas confira as correções.
+- A memória pode juntar números que parecem data, como "Contrato 10/25" e "Contrato 11/26".
+- Não testado: Firefox, Safari, celular físico e importação em sistema contábil.
+
 ## Revisões e custo
 | Data | O que | Nota | Custo |
 |---|---|---|---|
 | 30/12/2026 | Pacotes 1 a 3, já no ar | 6,5 (reprovado) | 1 agente, cerca de 4 min |
 | 30/12/2026 | Correções, 2ª rodada | 7,0 (reprovado) | mesmo agente, cerca de 3 min |
-| 30/12/2026 | Correções, 3ª rodada | 8,3 (aprovado) | mesmo agente |
+| 30/12/2026 | Correções, 3ª rodada, mais a conferência final de 5b2ee9d | 8,3 (aprovado) | mesmo agente |

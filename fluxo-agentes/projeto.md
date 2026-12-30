@@ -1,0 +1,44 @@
+# Lançou Certo: base do projeto
+
+Atualizado em: 30/12/2026
+
+## O que é
+- Página que confere a planilha mensal de contas pagas contra o plano de contas, antes da importação na contabilidade.
+- Para quem lança as contas pagas e para quem recebe a planilha na contabilidade.
+- Promessa: achar erro de conta, data e valor antes de importar, sem a planilha sair do computador.
+- Fase: teste. No ar em https://eusoucarlosmartins.github.io/lancou-certo/
+
+## Mapa
+| Arquivo | O que faz |
+|---|---|
+| `regras.js` | Todas as regras, sem tela: leitura, conferência, correções, memória e TXT |
+| `app.js` | Tela e o que fica salvo no navegador |
+| `index.html`, `estilo.css` | Página |
+| `exemplo.js` | Dados inventados do "Ver com exemplo" |
+| `testes/` | `node --test "testes/*.test.js"` |
+| `vendor/` | Leitura de Excel (SheetJS), sem alteração |
+
+## Regras e proibições
+- A página não acessa a rede. Nada da planilha sai do computador.
+- O arquivo original nunca muda. A página sugere, e quem troca é a pessoa.
+- Data ou valor que pode ser lido de dois jeitos é erro, nunca adivinhado.
+- TXT só sai sem erros. O que ainda é duvidoso pede confirmação antes de baixar.
+- No navegador ficam planos de contas, colunas, correções e contas lembradas. Valores nunca; fornecedor, só em código.
+- Texto da tela: português simples, dizendo o que fazer.
+
+## Decisões
+| Data | Decisão | Por quê |
+|---|---|---|
+| 30/12/2026 | TXT visível como passo 4 | Quem usa não tinha como descobrir um endereço especial |
+| 30/12/2026 | Sequência suspeita pergunta antes do TXT, mesmo marcada como certa | Contas em sequência que existem no plano não dão erro |
+| 30/12/2026 | Texto acima de 120 caracteres só avisa | O limite do sistema contábil ainda não é conhecido |
+| 30/12/2026 | Correções salvas por 90 dias, sem a planilha | Não perder trabalho e guardar o mínimo |
+| 30/12/2026 | A memória só aprende quando a pessoa manda | Não repetir erro no mês seguinte |
+| 30/12/2026 | Publicar exige um "sim" próprio | Os pacotes 2 e 3 foram ao ar sem essa pergunta |
+
+## Em aberto
+- Nome do sistema contábil, limite do histórico e importação do TXT em empresa de teste.
+
+## Revisões e custo
+| Data | O que | Nota | Custo |
+|---|---|---|---|

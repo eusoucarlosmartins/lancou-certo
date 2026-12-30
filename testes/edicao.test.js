@@ -123,3 +123,43 @@ test("sequência suspeita acompanha o TXT mesmo marcada como certa, e some quand
   assert.equal(s.contas.length, 4);
   assert.deepEqual(R.sequenciasNoTxt(confere([troca(1, [7, 8, 9], { debito: "501" })])), []);
 });
+
+// número, data, débito, crédito, valor, código do histórico, fornecedor, "de", histórico
+const lanca = (muda = {}, edicoes = []) => {
+  const c = ["1", "05/03/2026", "710", "10", "10,00", "25", "Loja", "de", "Papel"];
+  for (const [i, v] of Object.entries(muda)) c[i] = v;
+  return R.confereCorrigida([{ n: 2, c }], R.MODELO_DA_CASA, contas, edicoes);
+};
+const tipos = r => r.problemas.map(p => p.tipo);
+
+test("débito igual a crédito é erro, bloqueia o TXT e se corrige trocando a conta", () => {
+  const r = lanca({ 2: "10" });
+  assert.deepEqual(tipos(r), ["debito-igual-credito"]);
+  assert.equal(r.erros, 1);
+  assert.equal(R.geraTxt(r).conteudo, null);
+  assert.equal(lanca({ 2: "10" }, [troca(1, [2], { debito: "710" })]).erros, 0);
+  assert.deepEqual(tipos(lanca({ 2: "", 3: "" })), ["debito-vazia", "credito-vazia"]);
+  assert.deepEqual(tipos(lanca({ 2: "999", 3: "999" })), ["debito-inexistente", "credito-inexistente"]);
+});
+
+test("texto longo mede o que vai para o TXT: 120 passa, 121 avisa", () => {
+  const h = n => "x".repeat(n - "Loja de ".length);
+  assert.deepEqual(tipos(lanca({ 8: h(120) })), []);
+  const r = lanca({ 8: h(121) });
+  assert.deepEqual(tipos(r), ["texto-longo"]);
+  assert.equal(r.problemas[0].itens[0].detalhe, "121 caracteres");
+  assert.equal(r.erros, 0);
+});
+
+test("TXT sai sem espaço dobrado nem barra vertical", () => {
+  assert.equal(R.geraTxt(lanca({ 6: "Loja  A ", 8: "Papel, caneta | cola -  Parcela (1/2)" })).conteudo,
+    "0001,20260305,710,10,10,25,Loja A de Papel caneta cola - Parcela (1/2)\r\n\r\n");
+});
+
+test("falta de histórico acompanha o TXT mesmo marcada como certa", () => {
+  const p = lanca({ 8: "" }).problemas[0], r = lanca({ 8: "" }, [{ id: 1, certo: R.chaveAviso(p) }]);
+  assert.equal(r.avisos, 0);
+  assert.deepEqual(R.semHistoricoNoTxt(r), [2]);
+  assert.deepEqual(R.semHistoricoNoTxt(lanca({ 8: "..." })), [2]);
+  assert.deepEqual(R.semHistoricoNoTxt(lanca()), []);
+});

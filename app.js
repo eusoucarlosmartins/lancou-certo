@@ -480,7 +480,7 @@
 
   function desenhaProblema(p, primeiras) {
     const comDetalhe = p.itens.some(i => i.detalhe), credito = p.tipo.startsWith("credito");
-    const corpo = el("tbody"), troca = TROCA_CONTA.test(p.tipo), corrige = troca || p.tipo === "historico-vazio";
+    const corpo = el("tbody"), troca = TROCA_CONTA.test(p.tipo), corrige = troca || MUDA_HISTORICO.includes(p.tipo);
     const linha = i => el("tr", {},
       el("td", { class: "num", textContent: i.linha }), el("td", { textContent: i.numero || "sem número" }), el("td", { textContent: i.data }),
       el("td", { class: "texto", textContent: i.fornecedor || "sem fornecedor" }), el("td", { class: "num", textContent: i.valor }),
@@ -518,6 +518,7 @@
   // ---------- Correções ----------
 
   const TROCA_CONTA = /^(debito|credito)-|^sequencia$|^historico-contas$/;
+  const MUDA_HISTORICO = ["historico-vazio", "texto-longo"];
   let proximaEdicao = 1;
 
   function botao(texto, acao, rotulo) {
@@ -600,7 +601,7 @@
     })));
     desenhaBusca();
     $("edicao").showModal();
-    $(p.tipo === "historico-vazio" ? "novo-historico" : "busca-conta").focus();
+    $(MUDA_HISTORICO.includes(p.tipo) ? "novo-historico" : "busca-conta").focus();
   }
 
   function desenhaBusca() {
@@ -707,14 +708,21 @@
         (mudancas.length ? " O arquivo já sai com o que você corrigiu aqui." : "") +
         (avisos ? ` Há ${R.plural(avisos, "aviso não resolvido", "avisos não resolvidos")}.` : "") })]));
     $("baixar-txt").disabled = conteudo === null;
-    if (conteudo !== null) $("txt-situacao").append(...R.sequenciasNoTxt(estado.resultado).map(s => el("div", { class: "nota nota-aviso" },
+    if (conteudo === null) return;
+    const vazios = R.semHistoricoNoTxt(estado.resultado);
+    if (vazios.length) $("txt-situacao").append(el("div", { class: "nota nota-aviso" },
+      el("p", {}, el("strong", { textContent: `${fraseSemHistorico(vazios)}.` }), " Alguns sistemas recusam o arquivo inteiro por isso. Escreva do que se trata cada pagamento, no aviso Histórico vazio do resultado.")));
+    $("txt-situacao").append(...R.sequenciasNoTxt(estado.resultado).map(s => el("div", { class: "nota nota-aviso" },
       el("p", {}, el("strong", { textContent: `${s.titulo}${s.marcada ? " (você marcou como certo)" : ""}.` }), " O mesmo histórico vai para o TXT nestas contas:"),
       el("ul", {}, ...s.contas.map(c => el("li", { textContent: c }))),
       el("p", { textContent: s.marcada ? "Se não for isso, use Desfazer em O que você mudou e corrija a conta." : "Se não for isso, corrija a conta no aviso do resultado." }))));
   }
+  const fraseSemHistorico = ls => `${R.plural(ls.length, "lançamento", "lançamentos")} sem histórico (${ls.length === 1 ? "linha" : "linhas"} ${resume(ls)})`;
   $("baixar-txt").addEventListener("click", async () => {
-    const suspeitas = R.sequenciasNoTxt(estado.resultado);
-    if (suspeitas.length && !(await confirma(`${suspeitas.map(s => `${s.titulo}. ${s.contas.join("; ")}.`).join(" ")} Confirmou essas contas com a contabilidade?`, "Baixar mesmo assim"))) return;
+    const suspeitas = R.sequenciasNoTxt(estado.resultado), vazios = R.semHistoricoNoTxt(estado.resultado);
+    const perguntas = suspeitas.map(s => `${s.titulo}. ${s.contas.join("; ")}.`);
+    if (vazios.length) perguntas.push(`${fraseSemHistorico(vazios)}.`);
+    if (perguntas.length && !(await confirma(`${perguntas.join(" ")} Confirmou com a contabilidade?`, "Baixar mesmo assim"))) return;
     const { conteudo } = R.geraTxt(estado.resultado);
     if (conteudo !== null) baixa(semExtensao(estado.arquivo) + ".txt", conteudo, "text/plain");
   });

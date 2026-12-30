@@ -387,14 +387,18 @@
 
   // ---------- Conferência ----------
 
-  /** Sem acento, ponto, vírgula ou quebra de linha, que atrapalham a importação. */
+  /** Sem acento, ponto, vírgula, barra vertical ou quebra de linha, que atrapalham a importação. */
   function limpa(v) {
-    return texto(v).replace(/[\r\n\t\u00a0]/g, " ").replace(/[–—]/g, "-").replace(/\./g, "").replace(/,/g, " ")
+    return texto(v).replace(/[\r\n\t\u00a0|]/g, " ").replace(/[–—]/g, "-").replace(/\./g, "").replace(/,/g, " ")
       .normalize("NFKD").replace(/[^\x00-\x7f]/g, "");
   }
   /** Para comparar textos: sem acento, minúsculas e espaços únicos. */
   const chave = limpo => limpo.toLowerCase().replace(/\s+/g, " ").trim();
   const chaveHistorico = limpo => chave(limpo).replace(/[\s-]*parcela \(.*?\)/g, "").trim();
+  /** Texto que vai para o TXT. Espaço dobrado também faz alguns sistemas recusarem o arquivo. */
+  const complemento = r => `${r.fornLimpo} ${r.deLimpo.trim() || "de"} ${r.histLimpo}`.replace(/\s+/g, " ").trim();
+  // O limite muda de sistema para sistema e o da contabilidade não é conhecido; por isso é aviso, não erro
+  const TEXTO_LONGO = 120;
   const chaveData = d => `${d.ano}${dois(d.mes)}${dois(d.dia)}`;
 
   const nomesDeConta = { debito: "débito", credito: "crédito" };
@@ -409,6 +413,8 @@
     codHistorico: ["Código do histórico ausente ou inválido", "Preencha o código do histórico só com algarismos."],
     fornecedor: ["Fornecedor vazio", "Preencha o nome do fornecedor."],
     "historico-vazio": ["Histórico vazio", "Escreva do que se trata o pagamento, para a contabilidade conseguir classificar."],
+    "debito-igual-credito": ["Conta débito igual à conta crédito", "O lançamento se anula: tira e põe na mesma conta. Escolha a conta débito certa. Se a errada for a conta crédito, corrija na planilha."],
+    "texto-longo": ["Texto longo para importar", `No TXT, fornecedor e histórico vão juntos. Com mais de ${TEXTO_LONGO} caracteres, alguns sistemas contábeis cortam ou recusam o texto. Encurte o histórico ou confirme o limite com a contabilidade.`],
     meses: ["Datas em mais de um mês", "Confira se estes pagamentos são mesmo deste fechamento. A lista mostra os que estão fora do mês com mais lançamentos."]
   };
   for (const k of ["debito", "credito"]) {
@@ -498,7 +504,9 @@
         else if (!plano.has(conta)) aponta("erro", qual + "-inexistente", r, qual);
         else if (plano.get(conta).totalizadora) aponta("erro", qual + "-totalizadora", r, qual);
       }
+      if (tem("credito") && r.debito === r.credito && plano.has(r.debito) && !plano.get(r.debito).totalizadora) aponta("erro", "debito-igual-credito", r, "debito");
       if (!r.historico) aponta("aviso", "historico-vazio", r);
+      if (complemento(r).length > TEXTO_LONGO) aponta("aviso", "texto-longo", r, null, `${complemento(r).length} caracteres`);
     }
 
     const legiveis = registros.filter(r => r.data && r.centavos !== null);
@@ -798,7 +806,7 @@
     if (!motivos.length && res.erros && !forcar) motivos.push(`Corrija ${res.erros === 1 ? "o erro apontado" : `os ${res.erros} erros apontados`} e confira de novo.`);
     if (motivos.length) return { motivos, conteudo: null };
     const linhas = res.registros.map(r =>
-      `${r.numero},${chaveData(r.data)},${r.debito},${r.credito},${valorTxt(r.centavos)},${r.codHistorico},${r.fornLimpo} ${r.deLimpo || "de"} ${r.histLimpo}`);
+      `${r.numero},${chaveData(r.data)},${r.debito},${r.credito},${valorTxt(r.centavos)},${r.codHistorico},${complemento(r)}`);
     return { motivos, conteudo: linhas.join("\r\n") + "\r\n\r\n" };
   }
 
@@ -814,6 +822,9 @@
       };
     });
   }
+
+  /** Linhas que vão para o TXT sem histórico, mesmo com o aviso marcado como certo. */
+  const semHistoricoNoTxt = res => res.registros.filter(r => !r.histLimpo.trim()).map(r => r.linha);
 
   // ---------- Cópia dos planos (JSON) ----------
 
@@ -851,6 +862,6 @@
     CAMPOS, MODELO_DA_CASA, texto, inteiro, normal, dataDoExcel, leData, leValor, formataReais, decodifica, leCsv, leArquivo,
     lePlano, achaCabecalho, sugereColunas, assinatura, letraColuna, validaMapa, limpa, confere, plural,
     celulaCsv, relatorioCsv, geraTxt, validaEmpresas, aproveitaEmpresas, naoConferidos, SEM_TOTALIZADORAS, compacta, expande,
-    chaveAviso, confereCorrigida, buscaContas, planilhaCorrigida, mudancasCsv, sequenciasNoTxt
+    chaveAviso, confereCorrigida, buscaContas, planilhaCorrigida, mudancasCsv, sequenciasNoTxt, semHistoricoNoTxt
   };
 });

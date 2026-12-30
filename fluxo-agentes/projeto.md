@@ -13,6 +13,7 @@ Atualizado em: 30/12/2026
 |---|---|
 | `regras.js` | Todas as regras, sem tela: leitura, conferência, correções, memória e TXT |
 | `extrato.js` | Leitura do OFX e comparação com os pagamentos, sem tela |
+| `fechamento.js` | Marcação de documentos e resumo para a contabilidade, sem tela |
 | `app.js` | Tela e o que fica salvo no navegador |
 | `index.html`, `estilo.css` | Página |
 | `exemplo.js` | Dados inventados do "Ver com exemplo" |
@@ -24,7 +25,7 @@ Atualizado em: 30/12/2026
 - O arquivo original nunca muda. A página sugere, e quem troca é a pessoa.
 - Data ou valor que pode ser lido de dois jeitos é erro, nunca adivinhado.
 - TXT só sai sem erros. O que ainda é duvidoso pede confirmação antes de baixar.
-- No navegador ficam planos de contas, colunas, correções e contas lembradas. A página não grava valores, e guarda fornecedor só em código. O nome do arquivo e o que a pessoa digita em histórico e motivo ficam em texto.
+- No navegador ficam planos de contas, colunas, correções, contas lembradas e marcações de documento (linha e tipo). A página não grava valores, e guarda fornecedor só em código. O nome do arquivo e o que a pessoa digita em histórico e motivo ficam em texto.
 - Texto da tela: português simples, dizendo o que fazer.
 
 ## Decisões
@@ -39,6 +40,7 @@ Atualizado em: 30/12/2026
 | 30/12/2026 | Leitor de OFX próprio (`extrato.js`) | Biblioteca avaliada lia só UTF-8 e fazia mais do que o necessário |
 | 30/12/2026 | Faixa presa no alto diz o que falta para o TXT; correção não tira a pessoa do lugar | Avaliação de UX: o botão do TXT ficava a seis telas do resultado |
 | 30/12/2026 | Botão verde só no próximo passo; nenhum "certo" verde na situação | Verde ali daria confiança falsa: aviso pode continuar aberto |
+| 30/12/2026 | Documento: quem marca é a pessoa; o resumo conta os não marcados e diz que não é aprovação | A página não vê os documentos, e a contabilidade decide quais servem |
 | 30/12/2026 | Publicar exige um "sim" próprio | Os pacotes 2 e 3 foram ao ar sem essa pergunta |
 
 ## Em aberto
@@ -49,6 +51,7 @@ Atualizado em: 30/12/2026
 - A memória pode juntar números que parecem data, como "Contrato 10/25" e "Contrato 11/26".
 - Extrato: compara só valor e data, não o nome; conta repetida no mesmo OFX é comparada uma por vez; ainda não testado com arquivo real de banco.
 - TXT baixado: a página só lembra do último. Ao voltar a uma planilha já baixada, diz que o TXT dela não foi baixado; ao trocar o mês e reenviar com outro nome, deixa de dizer "não use".
+- Resumo: só sabe do TXT baixado desde que a página foi aberta.
 - Não testado: Firefox, Safari, celular físico e importação em sistema contábil.
 
 ## Revisões e custo

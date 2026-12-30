@@ -19,4 +19,8 @@ Com **Lembrar estas contas**, a página guarda a conta de cada fornecedor e hist
 
 Depois da conferência, dá para escolher o extrato da conta em OFX e ver o que está na planilha e não saiu do banco, o que saiu e não foi lançado, datas diferentes e possíveis lotes. Compara só valor e data, e não muda nada. O extrato não é enviado nem salvo.
 
+## Documentos e resumo
+
+A pessoa marca qual documento tem de cada pagamento e baixa a lista do que falta. O resumo do fechamento é um arquivo de Excel para mandar à contabilidade; ele relata, não aprova. As marcações ficam salvas com as correções: só a linha e o tipo de documento.
+
 Testes: `node --test "testes/*.test.js"`

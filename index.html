@@ -80,7 +80,7 @@
       </div>
       <details id="trabalhos" hidden>
         <summary id="t-trabalhos"></summary>
-        <p>Guardamos neste navegador as correções e os avisos marcados como certos, por 90 dias. A planilha não é guardada: para continuar, escolha o mesmo arquivo. Em computador compartilhado, apague ao terminar.</p>
+        <p>Guardamos neste navegador as correções, os avisos marcados como certos e as marcações de documento, por 90 dias. A planilha não é guardada: para continuar, escolha o mesmo arquivo. Em computador compartilhado, apague ao terminar.</p>
         <ul id="lista-trabalhos" class="lista"></ul>
         <div class="acoes"><button type="button" id="apagar-trabalhos" class="botao perigo">Apagar todas</button></div>
       </details>
@@ -213,6 +213,35 @@
       </div>
     </div>
   </section>
+
+  <section id="passo-fechar" class="passo" aria-labelledby="t-fechar">
+    <h2 id="t-fechar" tabindex="-1"><span class="numero" aria-hidden="true">6</span>Documentos e resumo para a contabilidade (opcional)</h2>
+    <div class="conteudo">
+      <h3>Qual documento você tem de cada pagamento?</h3>
+      <p>Marque os que faltam para saber o que cobrar. A marcação é sua: a página não vê os documentos, e quem diz quais servem é a contabilidade.</p>
+      <dl id="resumo-docs" class="resumo"></dl>
+      <div class="barra">
+        <fieldset class="filtro" id="filtro-docs"><legend>Mostrar</legend></fieldset>
+        <div class="acoes">
+          <button type="button" id="baixar-falta" class="botao">Baixar lista do que falta</button>
+        </div>
+      </div>
+      <div id="lista-docs"></div>
+      <div class="linha-campos" id="em-grupo">
+        <div class="campo"><label for="doc-grupo" id="rotulo-grupo"></label><select id="doc-grupo"></select></div>
+        <button type="button" id="aplicar-grupo" class="botao">Marcar todos estes</button>
+      </div>
+      <div class="faixa" id="feito-docs" hidden><p id="texto-docs" role="status"></p><button type="button" id="desfaz-docs" class="botao">Desfazer</button></div>
+      <p class="apoio" id="onde-docs"></p>
+      <div class="painel" id="bloco-resumo">
+        <h3>Resumo do fechamento</h3>
+        <p>Um arquivo de Excel para mandar junto com o TXT. Traz o que está abaixo, a lista de pagamentos com o documento de cada um e os pontos em aberto.</p>
+        <dl id="previa-resumo" class="pares"></dl>
+        <p class="apoio">O resumo mostra nomes, contas e valores: mande só para quem precisa. Ele é apenas baixado; não fica salvo na página nem é enviado.</p>
+        <div class="acoes"><button type="button" id="baixar-resumo" class="botao">Baixar resumo</button></div>
+      </div>
+    </div>
+  </section>
   </div>
 </main>
 
@@ -265,6 +294,7 @@
 <script src="vendor/xlsx.full.min.js"></script>
 <script src="regras.js"></script>
 <script src="extrato.js"></script>
+<script src="fechamento.js"></script>
 <script src="exemplo.js"></script>
 <script src="app.js"></script>
 </body>

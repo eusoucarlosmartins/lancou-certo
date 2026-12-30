@@ -1,7 +1,7 @@
 /* Tela. Todo texto vindo de arquivo entra por textContent; nunca por innerHTML. */
 (function () {
   "use strict";
-  const R = window.Regras, X = window.Extrato;
+  const R = window.Regras, X = window.Extrato, F = window.Fechamento;
   const $ = id => document.getElementById(id);
   const CHAVE = "conferencia-contabil:v1";
   const LIMITE_MB = 20;
@@ -10,7 +10,7 @@
   const estado = {
     empresas: [], ativa: "", exemplo: false, planoLido: null,
     arquivo: "", abas: null, aba: 0, cabecalho: -1, mapa: {}, lembrado: false, resultado: null, nomeEmpresa: "", filtro: "tudo",
-    bytes: null, contas: [], edicoes: [], mes: "", idTrabalho: "", salvo: true, gravado: "[]", memoria: new Map(),
+    bytes: null, contas: [], edicoes: [], docs: new Map(), filtroDocs: "tudo", mes: "", idTrabalho: "", salvo: true, gravado: "", memoria: new Map(),
     extrato: null, comparacao: null, txtBaixado: null // o extrato só existe na memória da página: nunca é gravado
   };
   let soMemoria = false; // o que está na tela é mais novo que o salvo
@@ -151,8 +151,8 @@
     const limite = Date.now() - DIAS_GUARDADOS * 86400000, trabalhos = new Map();
     for (const [id, t] of Object.entries(d && typeof d === "object" ? d : {})) {
       if (!t || typeof t.empresa !== "string" || typeof t.arquivo !== "string" || !(t.quando > limite)) continue;
-      const edicoes = R.validaEdicoes(t.edicoes);
-      if (edicoes.length) trabalhos.set(id, { empresa: t.empresa, arquivo: t.arquivo, quando: t.quando, mes: typeof t.mes === "string" ? t.mes : "", edicoes,
+      const edicoes = R.validaEdicoes(t.edicoes), docs = F.validaDocs(t.docs);
+      if (edicoes.length || docs.size) trabalhos.set(id, { empresa: t.empresa, arquivo: t.arquivo, quando: t.quando, mes: typeof t.mes === "string" ? t.mes : "", edicoes, docs,
         folha: typeof t.folha === "string" ? t.folha : "", mapa: mapaSalvo(t.mapa) });
     }
     return trabalhos;
@@ -162,8 +162,9 @@
   function alteraTrabalhos(muda) {
     const t = leTrabalhos();
     muda(t);
+    const texto = JSON.stringify(Object.fromEntries([...t].map(([id, x]) => [id, { ...x, docs: F.docsParaJson(x.docs) }])));
     try {
-      if (t.size) window.localStorage.setItem(CHAVE_TRABALHOS, JSON.stringify(Object.fromEntries(t)));
+      if (t.size) window.localStorage.setItem(CHAVE_TRABALHOS, texto);
       else window.localStorage.removeItem(CHAVE_TRABALHOS);
       return true;
     } catch (e) {
@@ -238,16 +239,17 @@
 
   function guardaTrabalho() {
     if (estado.exemplo) return;
-    const { idTrabalho, nomeEmpresa: empresa, arquivo, mes, edicoes, cabecalho, mapa } = estado;
+    const { idTrabalho, nomeEmpresa: empresa, arquivo, mes, edicoes, docs, cabecalho, mapa } = estado;
     const folha = R.idFolha(estado.abas[estado.aba]);
     estado.salvo = alteraTrabalhos(t => {
-      if (edicoes.length) t.set(idTrabalho, { empresa, arquivo, mes, quando: Date.now(), edicoes, folha, mapa: { assinatura: "", cabecalho, colunas: mapa } });
+      if (edicoes.length || docs.size) t.set(idTrabalho, { empresa, arquivo, mes, quando: Date.now(), edicoes, docs, folha, mapa: { assinatura: "", cabecalho, colunas: mapa } });
       else t.delete(idTrabalho);
     });
-    if (estado.salvo) estado.gravado = semNumeros(edicoes);
+    if (estado.salvo) estado.gravado = foto(estado);
   }
 
-  const semNumeros = edicoes => JSON.stringify(R.validaEdicoes(edicoes));
+  /** O trabalho em texto, para saber se mudou; t: { edicoes, docs } ou nada. */
+  const foto = t => JSON.stringify([R.validaEdicoes(t ? t.edicoes : []), F.docsParaJson(t ? t.docs : new Map())]);
 
   /**
    * A mesma planilha pode estar aberta em outra aba do navegador. Antes de cada ação, e quando a outra aba grava,
@@ -256,9 +258,12 @@
   function sincroniza() {
     if (!estado.resultado || estado.exemplo || !estado.salvo) return false;
     const t = leTrabalhos().get(estado.idTrabalho), salvas = t ? t.edicoes : [];
-    if (semNumeros(salvas) === estado.gravado) return false;
-    estado.gravado = semNumeros(salvas);
+    if (foto(t) === estado.gravado) return false;
+    estado.gravado = foto(t);
     estado.edicoes = salvas;
+    estado.docs = t ? t.docs : new Map();
+    docsAntes = null;
+    $("feito-docs").hidden = true;
     proximaEdicao = Math.max(proximaEdicao, salvas.length + 1);
     recalcula();
     desenhaResultado();
@@ -283,15 +288,18 @@
   }
 
   const dia = quando => new Date(quando).toLocaleDateString("pt-BR");
-  const naoSalvo = () => estado.edicoes.length > 0 && !estado.exemplo && !estado.salvo;
+  const naoSalvo = () => estado.edicoes.length + estado.docs.size > 0 && !estado.exemplo && !estado.salvo;
+
+  /** "2 mudanças e 5 documentos marcados" */
+  const quantoFez = t => [t.edicoes.length ? R.plural(t.edicoes.length, "mudança", "mudanças") : "", t.docs.size ? R.plural(t.docs.size, "documento marcado", "documentos marcados") : ""].filter(Boolean).join(" e ");
 
   function desenhaTrabalhos() {
     const todos = [...leTrabalhos()].sort((a, b) => b[1].quando - a[1].quando);
     $("trabalhos").hidden = !todos.length;
     $("t-trabalhos").textContent = `Correções salvas neste navegador (${todos.length})`;
     $("lista-trabalhos").replaceChildren(...todos.map(([id, t]) => {
-      const texto = `${t.arquivo}, ${t.empresa}: ${R.plural(t.edicoes.length, "mudança", "mudanças")}, em ${dia(t.quando)}`;
-      return el("li", {}, el("span", { textContent: texto }), botao("Apagar", () => apagaTrabalhos([id], `Apagar as correções de ${t.arquivo} (${t.empresa})?`), `Apagar: ${texto}`));
+      const texto = `${t.arquivo}, ${t.empresa}: ${quantoFez(t)}, em ${dia(t.quando)}`;
+      return el("li", {}, el("span", { textContent: texto }), botao("Apagar", () => apagaTrabalhos([id], `Apagar as correções e as marcações de ${t.arquivo} (${t.empresa})?`), `Apagar: ${texto}`));
     }));
   }
 
@@ -302,9 +310,9 @@
     if (!gravou) { recado("Não foi possível apagar. Tente de novo.", "erro"); return; }
     if (aberto) limpaResultado();
     desenhaRetomada();
-    recado("Correções apagadas deste navegador.");
+    recado("Apagado deste navegador.");
   }
-  $("apagar-trabalhos").addEventListener("click", () => apagaTrabalhos([...leTrabalhos().keys()], "Apagar todas as correções salvas neste navegador?"));
+  $("apagar-trabalhos").addEventListener("click", () => apagaTrabalhos([...leTrabalhos().keys()], "Apagar todas as correções e marcações salvas neste navegador?"));
 
   const empresaAtiva = () => estado.empresas.find(e => e.nome === estado.ativa) || null;
   const mesmoNome = (a, b) => a.toLocaleLowerCase("pt-BR") === b.toLocaleLowerCase("pt-BR");
@@ -350,6 +358,7 @@
   function limpaResultado() {
     estado.resultado = null;
     estado.edicoes = [];
+    estado.docs = new Map();
     $("problemas").replaceChildren();
     travaPassos();
     $("conferencia").hidden = true;
@@ -541,7 +550,7 @@
   function desenhaRetomada() {
     const t = !estado.exemplo && empresaAtiva() && estado.abas && leTrabalhos().get(idAtual());
     $("ha-trabalho").hidden = !t;
-    if (t) $("ha-trabalho").textContent = `Você já trabalhou nesta planilha em ${dia(t.quando)}. Ao conferir, ${t.edicoes.length === 1 ? "a mudança feita volta" : `as ${t.edicoes.length} mudanças feitas voltam`}.`;
+    if (t) $("ha-trabalho").textContent = `Você já trabalhou nesta planilha em ${dia(t.quando)}. Ao conferir, volta o que você fez: ${quantoFez(t)}.`;
   }
 
   function sugere() {
@@ -607,7 +616,7 @@
 
   /** Planilha corrigida: mesma aba e mesmas colunas de antes, confere direto. */
   function planilhaCorrigida(bytes, nome) {
-    const abaAntes = estado.abas[estado.aba].nome, { mes, edicoes, mapa, cabecalho, idTrabalho, extrato, txtBaixado } = estado;
+    const abaAntes = estado.abas[estado.aba].nome, { mes, edicoes, docs, mapa, cabecalho, idTrabalho, extrato, txtBaixado } = estado;
     const antigas = estado.abas[estado.aba].linhas.slice(cabecalho + 1), baixadoDesta = txtBaixado && deQual(txtBaixado) === "desta";
     planilhaLida(bytes, nome);
     estado.extrato = extrato; // é a mesma planilha, corrigida
@@ -616,15 +625,16 @@
     if (baixadoDesta) Object.assign(txtBaixado, { arquivo: nome, aba: estado.abas[estado.aba].nome }); // a mesma conferência, em outro arquivo
     if (!estado.mes) { estado.mes = mes; desenhaMes(); }
     if (estado.lembrado && i >= 0 && estado.mes) {
-      confereComAtiva({ ...R.levaEdicoes(edicoes, antigas, estado.abas[estado.aba].linhas.slice(estado.cabecalho + 1), mapa), de: idTrabalho });
+      const novas = estado.abas[estado.aba].linhas.slice(estado.cabecalho + 1);
+      confereComAtiva({ ...R.levaEdicoes(edicoes, antigas, novas, mapa), ...F.levaDocs(docs, edicoes, antigas, novas, mapa), de: idTrabalho });
       return;
     }
     recado("As abas ou os títulos mudaram. Confira as colunas no passo 2 e clique em Conferir planilha." +
-      (edicoes.length ? " As mudanças que você fez não foram levadas para este arquivo; continuam salvas para o anterior." : ""), "aviso");
+      (edicoes.length || docs.size ? " As mudanças e marcações que você fez não foram levadas para este arquivo; continuam salvas para o anterior." : ""), "aviso");
     $("arquivo-planilha").focus();
   }
 
-  /** levadas: o que veio da versão anterior do arquivo, { edicoes, perdidas, de }. */
+  /** levadas: o que veio da versão anterior do arquivo, { edicoes, perdidas, docs, docsPerdidos, de }. */
   function confereComAtiva(levadas) {
     const problemas = R.validaMapa(estado.mapa);
     if (!estado.mes) problemas.push("Escolha o mês do fechamento.");
@@ -656,17 +666,23 @@
     estado.memoria = estado.exemplo ? new Map() : memoriaDe(empresa); // a mesma até a próxima conferência
     const antes = estado.exemplo ? null : leTrabalhos().get(estado.idTrabalho);
     estado.edicoes = antes ? antes.edicoes : levadas ? levadas.edicoes : [];
-    estado.gravado = antes ? semNumeros(antes.edicoes) : "[]"; // o que está salvo, não o que veio do arquivo anterior
+    estado.docs = antes ? antes.docs : levadas ? levadas.docs : new Map();
+    estado.filtroDocs = "tudo";
+    docsAntes = null;
+    $("feito-docs").hidden = true;
+    estado.gravado = foto(antes); // o que está salvo, não o que veio do arquivo anterior
     proximaEdicao = Math.max(proximaEdicao, estado.edicoes.length + 1);
     recalcula();
-    const n = estado.edicoes.length;
-    if (n && (!antes || antes.mes !== estado.mes)) { guardaTrabalho(); travaPassos(); }
+    const n = estado.edicoes.length, m = estado.docs.size;
+    if ((n || m) && (!antes || antes.mes !== estado.mes)) { guardaTrabalho(); travaPassos(); }
     const frases = [];
     if (n) frases.push(antes
       ? `Retomamos ${R.plural(n, "mudança que você fez", "mudanças que você fez")} nesta planilha, em ${dia(antes.quando)}. Para começar do zero, use Descartar tudo.`
       : `${R.plural(n, "mudança que você fez continua valendo", "mudanças que você fez continuam valendo")} neste arquivo.`);
-    if (levadas && antes && levadas.de !== estado.idTrabalho && levadas.edicoes.length + levadas.perdidas.length) frases.push("As mudanças feitas no arquivo anterior não foram somadas a estas.");
+    if (m) frases.push(antes ? `Voltaram as marcações de documento de ${R.plural(m, "lançamento", "lançamentos")}, no passo 6.` : `As marcações de documento de ${R.plural(m, "lançamento", "lançamentos")} continuam valendo.`);
+    if (levadas && antes && levadas.de !== estado.idTrabalho && levadas.edicoes.length + levadas.perdidas.length + levadas.docs.size + levadas.docsPerdidos.length) frases.push("As mudanças e marcações feitas no arquivo anterior não foram somadas a estas.");
     else if (levadas && !antes && levadas.perdidas.length) frases.push(`Atenção: não levamos a correção de conta ou histórico ${levadas.perdidas.length === 1 ? "da linha" : "das linhas"} ${resume(levadas.perdidas)} do arquivo anterior, porque o lançamento mudou ou há outros parecidos. Confira se ela já está no arquivo novo; se não estiver, corrija de novo.`);
+    if (levadas && !antes && levadas.docsPerdidos.length) frases.push(`Marque de novo, no passo 6, o documento ${levadas.docsPerdidos.length === 1 ? "da linha" : "das linhas"} ${resume(levadas.docsPerdidos)} do arquivo anterior: o lançamento mudou, saiu ou há outro igual.`);
     $("feito").hidden = !frases.length;
     $("feito").textContent = frases.join(" ");
     estado.filtro = "tudo";
@@ -725,6 +741,7 @@
     desenhaExtrato();
     desenhaTxt();
     desenhaLembrar();
+    desenhaDocs();
   }
 
   // ---------- Faixa de situação: o que falta para o TXT, sempre à vista ----------
@@ -1066,7 +1083,7 @@
   $("baixar-mudancas").addEventListener("click", () =>
     baixa(`${prefixo}-mudancas-${semExtensao(estado.arquivo)}.csv`, R.mudancasCsv(estado.resultado, estado.nomeEmpresa, estado.arquivo, new Date().toLocaleDateString("pt-BR")), "text/csv;charset=utf-8"));
 
-  const confirmaDescarte = () => confirma("Descartar tudo o que você mudou nesta planilha? As mudanças salvas no navegador também serão apagadas. O que você já baixou continua no computador.", "Descartar tudo");
+  const confirmaDescarte = comDocs => confirma(`Descartar tudo o que você mudou nesta planilha? As mudanças salvas no navegador também serão apagadas. ${!estado.docs.size ? "" : comDocs ? "As marcações de documento também se perdem. " : "As marcações de documento continuam. "}O que você já baixou continua no computador.`, "Descartar tudo");
   $("descartar").addEventListener("click", async () => {
     const antes = estado.resultado;
     if (!(await confirmaDescarte()) || sincroniza() || estado.resultado !== antes) return;
@@ -1082,7 +1099,7 @@
   $("outra").addEventListener("click", async () => {
     if (estado.exemplo) saiDoExemplo();
     else if (naoSalvo()) {
-      if (!(await confirmaDescarte())) return;
+      if (!(await confirmaDescarte(true))) return;
       limpaResultado();
     }
     const temPlano = Boolean(empresaAtiva());
@@ -1241,10 +1258,12 @@
     $("txt-baixado").replaceChildren(...(!b ? [] : igual ? [
       el("p", {}, el("strong", { textContent: `O TXT foi gerado: ${b.nome}` }), ` (${b.resumo}). Procure na pasta de downloads do navegador. Ainda falta:`),
       el("ol", {}, el("li", { textContent: "Enviar à contabilidade e pedir para importar primeiro em uma empresa de teste." }),
-        el("li", { textContent: `Confirmar com ela se entraram ${b.resumo}.` }))]
+        el("li", { textContent: `Confirmar com ela se entraram ${b.resumo}.` }),
+        el("li", { textContent: "Se quiser, mandar junto o resumo do passo 6." }))]
       : qual === "mes" ? [el("p", {}, el("strong", { textContent: `${b.nome} foi baixado antes de você mudar o mês.` }), " Se era para este fechamento, está desatualizado: não use e baixe de novo.")]
       : qual === "outra" ? [el("p", { textContent: `O TXT que você baixou antes, ${b.nome}, é de outra conferência. O desta ainda não foi baixado.` })]
       : [el("p", {}, el("strong", { textContent: "Você mudou algo depois de baixar o TXT." }), ` O arquivo baixado antes, ${b.nome}, está desatualizado: não use. `, conteudo === null ? "Resolva o que falta e baixe de novo." : "Baixe de novo.")]));
+    desenhaResumo(); // depende do TXT e do extrato, que passam sempre por aqui
   }
 
   /** O que confirmar antes de baixar o TXT. */
@@ -1271,6 +1290,134 @@
     estado.txtBaixado = { nome, conteudo, arquivo: estado.arquivo, aba: estado.abas[estado.aba].nome, mes: estado.mes, resumo: `${R.plural(quantidade, "lançamento", "lançamentos")}, somando R$ ${R.formataReais(total)}` };
     desenhaBaixado(conteudo);
     $("txt-baixado").scrollIntoView({ block: "nearest" });
+  });
+
+  // ---------- Documentos e resumo do fechamento ----------
+
+  let docsAntes = null; // para desfazer a última marcação em grupo
+  const doFiltro = r => { const t = estado.docs.get(r.linha), f = estado.filtroDocs; return f === "tudo" || (f === "falta" ? t === "falta" : !t); };
+  const opcoesDeDoc = vazio => [el("option", { value: "", textContent: vazio }), ...F.TIPOS.map(([v, t]) => el("option", { value: v, textContent: t }))];
+
+  function desenhaDocs() {
+    const antes = $("lista-docs").querySelectorAll("tbody tr").length, corpo = el("tbody"), mais = botao("", () => mostra(corpo.children.length + POR_VEZ));
+    const lista = estado.resultado.registros.filter(doFiltro);
+    const linha = r => {
+      const escolha = el("select", { "aria-label": `Documento da linha ${r.linha}, ${r.fornecedor || "sem fornecedor"}` }, ...opcoesDeDoc(F.nomeDoc("")));
+      const tr = el("tr", { "data-doc": r.linha }, el("td", { class: "num", textContent: r.linha }), el("td", { textContent: r.data ? R.texto(r.data) : r.dataTexto }),
+        el("td", { class: "texto", textContent: r.fornecedor || "sem fornecedor" }), el("td", { class: "num", textContent: r.centavos === null ? r.valorTexto : R.formataReais(r.centavos) }),
+        el("td", { class: "texto", textContent: r.historico || "sem histórico" }), el("td", {}, escolha));
+      escolha.value = estado.docs.get(r.linha) || "";
+      tr.classList.toggle("falta", escolha.value === "falta");
+      escolha.addEventListener("change", () => {
+        const tipo = escolha.value;
+        // A linha continua na lista mesmo que saia do filtro, para não fugir de quem está marcando
+        if (marcaDocs([r.linha], tipo)) { const s = document.querySelector(`[data-doc="${r.linha}"] select`); if (s) s.focus(); }
+        else tr.classList.toggle("falta", tipo === "falta");
+      });
+      return tr;
+    };
+    const mostra = ate => {
+      corpo.append(...lista.slice(corpo.children.length, ate).map(linha));
+      papeis(corpo);
+      const faltam = lista.length - corpo.children.length;
+      mais.hidden = !faltam;
+      mais.textContent = `Mostrar mais ${Math.min(faltam, POR_VEZ)} de ${faltam}`;
+    };
+    mostra(Math.max(POR_VEZ, antes));
+    $("lista-docs").replaceChildren(...(lista.length ? [papeis(el("div", { class: "rolagem", role: "region", tabindex: "0", "aria-label": "Documento de cada pagamento" }, el("table", {},
+      el("thead", {}, el("tr", {}, ...["Linha", "Data", "Fornecedor", "Valor (R$)", "Histórico", "Documento"].map((t, k) => el("th", { scope: "col", class: k === 0 || k === 3 ? "num" : "", textContent: t })))), corpo))), mais]
+      : [el("p", { class: "nota", textContent: estado.filtroDocs === "falta" ? "Nenhum lançamento marcado como falta." : estado.filtroDocs === "sem" ? "Todos os lançamentos foram marcados." : "Nenhum lançamento nesta planilha." })]));
+    contaDocsNaTela();
+  }
+
+  /** Números, filtro e botões; não mexe na lista. */
+  function contaDocsNaTela() {
+    const { registros } = estado.resultado, quantos = t => registros.filter(r => (estado.docs.get(r.linha) || "") === t).length;
+    const falta = quantos("falta"), sem = quantos(""), nao = quantos("nao");
+    const caixa = (nome, valor, classe) => el("div", {}, el("dt", { textContent: nome }), el("dd", { class: classe || "", textContent: valor }));
+    $("resumo-docs").replaceChildren(caixa("Com documento", registros.length - falta - sem - nao), caixa("Falta documento", falta, falta ? "tem-aviso" : ""), caixa("Não se aplica", nao), caixa("Não marcados", sem));
+    const filtros = [["tudo", `Todos (${registros.length})`], ["sem", `Sem marca (${sem})`], ["falta", `Falta (${falta})`]];
+    if (!$("filtro-docs").querySelector("input")) $("filtro-docs").append(...filtros.map(([v]) => {
+      const i = el("input", { type: "radio", name: "filtro-docs", value: v });
+      i.addEventListener("change", () => { estado.filtroDocs = v; desenhaDocs(); });
+      return el("label", {}, i, el("span"));
+    }));
+    $("filtro-docs").querySelectorAll("label").forEach((l, k) => {
+      l.firstChild.checked = filtros[k][0] === estado.filtroDocs;
+      l.lastChild.textContent = filtros[k][1];
+    });
+    $("baixar-falta").disabled = !falta;
+    $("em-grupo").hidden = !sem;
+    $("rotulo-grupo").textContent = `Marcar ${sem === 1 ? "o que não foi marcado" : `os ${sem} não marcados`} como`;
+    if (!$("doc-grupo").options.length) $("doc-grupo").append(...opcoesDeDoc("Escolha"));
+    $("onde-docs").textContent = estado.exemplo ? "No exemplo, nada fica salvo."
+      : estado.salvo ? `As marcações ficam salvas só neste navegador, por ${DIAS_GUARDADOS} dias. Para continuar depois, escolha o mesmo arquivo.`
+      : "Este navegador não deixou salvar as marcações: baixe o resumo antes de fechar a página.";
+    desenhaResumo();
+  }
+
+  /** Devolve true se a lista foi refeita, porque outra aba da página tinha mudado o trabalho. */
+  function marcaDocs(linhas, tipo) {
+    const refez = sincroniza();
+    const docs = new Map(estado.docs);
+    for (const n of linhas) if (tipo) docs.set(n, tipo); else docs.delete(n);
+    gravaDocs(docs);
+    docsAntes = null;
+    $("feito-docs").hidden = true;
+    if (refez) desenhaDocs(); else contaDocsNaTela();
+    return refez;
+  }
+  function gravaDocs(docs) {
+    estado.docs = docs;
+    guardaTrabalho();
+    travaPassos();
+    desenhaRetomada();
+    $("corrigida").hidden = estado.exemplo || !estado.resultado.problemas.length || naoSalvo();
+  }
+
+  $("aplicar-grupo").addEventListener("click", async () => {
+    const tipo = $("doc-grupo").value;
+    if (!tipo) { $("doc-grupo").focus(); return; }
+    if (sincroniza()) return;
+    const visto = estado.resultado, docs = estado.docs, linhas = visto.registros.map(r => r.linha).filter(n => !docs.has(n));
+    if (!(await confirma(`Marcar ${R.plural(linhas.length, "lançamento", "lançamentos")} como "${F.nomeDoc(tipo)}"? Confira antes se é assim em todos.`, "Marcar")) ||
+      sincroniza() || estado.resultado !== visto || estado.docs !== docs) return;
+    marcaDocs(linhas, tipo);
+    docsAntes = docs;
+    $("doc-grupo").value = "";
+    $("texto-docs").textContent = `${R.plural(linhas.length, "lançamento marcado", "lançamentos marcados")} como "${F.nomeDoc(tipo)}".`;
+    $("feito-docs").hidden = false;
+    desenhaDocs();
+    $("desfaz-docs").focus();
+  });
+  $("desfaz-docs").addEventListener("click", () => {
+    if (sincroniza() || !docsAntes) return;
+    gravaDocs(docsAntes);
+    docsAntes = null;
+    $("feito-docs").hidden = true;
+    desenhaDocs();
+    $("doc-grupo").focus();
+  });
+
+  function dadosDoFechamento() {
+    const { resultado: res, docs, contas, nomeEmpresa: empresa, arquivo, abas, aba, extrato, comparacao, txtBaixado } = estado;
+    return { res, docs, contas, empresa, arquivo, aba: abas.length > 1 ? abas[aba].nome : "", dia: new Date().toLocaleDateString("pt-BR"),
+      txt: txtBaixado && txtBaixado.conteudo === R.geraTxt(res).conteudo ? txtBaixado.nome : "", extrato: extrato && { arquivo: extrato.arquivo, comparacao } };
+  }
+  function desenhaResumo() {
+    $("previa-resumo").replaceChildren(...F.resumo(dadosDoFechamento()).flatMap(([r, t]) => [el("dt", { textContent: r }), el("dd", { textContent: t })]));
+  }
+  $("baixar-falta").addEventListener("click", () => {
+    if (sincroniza()) return;
+    baixa(`${prefixo}-falta-documento-${semExtensao(estado.arquivo)}.csv`, F.faltaCsv(dadosDoFechamento()), "text/csv;charset=utf-8");
+  });
+  $("baixar-resumo").addEventListener("click", () => {
+    if (sincroniza()) return;
+    try {
+      baixa(`${prefixo}-resumo-${semExtensao(estado.arquivo)}.xlsx`, F.planilha(dadosDoFechamento(), window.XLSX), "application/octet-stream");
+    } catch (e) {
+      recado("Não foi possível gerar o resumo. Baixe o relatório, no Resultado.", "erro");
+    }
   });
 
   // ---------- Exemplo ----------

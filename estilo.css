@@ -203,6 +203,17 @@ dialog.largo { scroll-padding-bottom: 88px; width: min(720px, calc(100vw - 32px)
 /* Tela baixa, como celular deitado: a faixa presa cobriria o conteúdo */
 @media (max-height: 480px) { #situacao { position: relative; } }
 
+/* Documentos e resumo do fechamento */
+#lista-docs { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+#lista-docs > .botao { justify-self: start; }
+#lista-docs td { vertical-align: middle; }
+#lista-docs select { min-width: 180px; }
+#lista-docs tr.falta td { background: var(--aviso-fundo); }
+#passo-fechar h3 { margin: 0; }
+.pares { display: grid; grid-template-columns: minmax(140px, 230px) minmax(0, 1fr); border-top: 1px solid var(--linha); }
+.pares > * { padding: 8px 12px 8px 0; border-bottom: 1px solid var(--linha); overflow-wrap: anywhere; }
+.pares dt { color: var(--apoio); }
+
 /* No celular, cada lançamento vira um bloco: nada fica escondido na rolagem lateral. A prévia continua tabela. */
 @media screen and (max-width: 640px), screen and (max-width: 960px) and (max-height: 480px) {
   .problema .rolagem, #lista-pares .rolagem { overflow: visible; }
@@ -222,6 +233,21 @@ dialog.largo { scroll-padding-bottom: 88px; width: min(720px, calc(100vw - 32px)
   #problemas td:nth-child(8):not(.acao)::before, #passo-extrato td:nth-child(5)::before { content: "Detalhe: "; color: var(--apoio); }
   #problemas td.acao { padding-top: 8px; }
   td.acao .botao { width: 100%; }
+  #lista-docs .rolagem { overflow: visible; }
+  #lista-docs table, #lista-docs tbody { display: block; }
+  #lista-docs thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #lista-docs tbody tr { display: flex; flex-wrap: wrap; gap: 2px 12px; padding: 12px 0; border-bottom: 1px solid var(--linha); }
+  #lista-docs tr.falta { background: var(--aviso-fundo); }
+  #lista-docs td { padding: 0; border: 0; }
+  #lista-docs td:nth-child(3) { order: -2; flex: 0 0 calc(100% - 128px); min-width: 0; font-size: 1rem; font-weight: 600; }
+  #lista-docs td:nth-child(4) { order: -1; flex: 0 0 116px; font-size: 1rem; font-weight: 600; }
+  #lista-docs td:nth-child(-n+2) { color: var(--apoio); }
+  #lista-docs td:nth-child(1)::before { content: "Linha "; }
+  #lista-docs td:nth-child(5), #lista-docs td:nth-child(6) { flex: 1 1 100%; }
+  #lista-docs td:nth-child(6) { padding-top: 6px; }
+  .pares { grid-template-columns: minmax(0, 1fr); }
+  .pares dt { border-bottom: 0; padding-bottom: 0; }
+  .pares dd { padding-top: 0; }
 }
 
 @media print {
@@ -232,7 +258,7 @@ dialog.largo { scroll-padding-bottom: 88px; width: min(720px, calc(100vw - 32px)
   .topo .largura { display: block; }
   body { font-size: 11pt; }
   .resumo dd { font-size: 14pt; white-space: nowrap; }
-  .topo p, #passo-plano, #passo-planilha, .barra, #situacao, #passo-txt, #passo-extrato, #corrigida, #em-correcao, #feito, #mudancas .acoes, #mudancas .apoio, #lista-mudancas .botao, .acao, .problema > .acoes, #recado, #aviso-gravacao, #sair-exemplo, .problema > .botao { display: none !important; }
+  .topo p, #passo-plano, #passo-planilha, .barra, #situacao, #passo-txt, #passo-extrato, #passo-fechar, #corrigida, #em-correcao, #feito, #mudancas .acoes, #mudancas .apoio, #lista-mudancas .botao, .acao, .problema > .acoes, #recado, #aviso-gravacao, #sair-exemplo, .problema > .botao { display: none !important; }
   .passo { border: 0; padding: 0; }
   .conteudo { padding: 0; }
   .largura { max-width: none; padding: 0; }

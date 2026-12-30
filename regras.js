@@ -1052,6 +1052,6 @@
     lePlano, achaCabecalho, sugereColunas, assinatura, letraColuna, validaMapa, limpa, confere, plural,
     celulaCsv, relatorioCsv, geraTxt, validaEmpresas, aproveitaEmpresas, naoConferidos, SEM_TOTALIZADORAS, compacta, expande,
     chaveAviso, confereCorrigida, buscaContas, planilhaCorrigida, mudancasCsv, sequenciasNoTxt, semHistoricoNoTxt,
-    chaveMes, mostraMes, idTrabalho, validaEdicoes, idFolha, levaEdicoes, aprende, juntaMemoria, memoriaParaJson, memoriaDeJson
+    chaveMes, mostraMes, idTrabalho, validaEdicoes, idFolha, aplica, levaEdicoes, aprende, juntaMemoria, memoriaParaJson, memoriaDeJson
   };
 });

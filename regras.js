@@ -402,9 +402,11 @@
 
   /** Sem acento, ponto, vírgula, barra vertical ou quebra de linha, que atrapalham a importação. */
   function limpa(v) {
-    return texto(v).replace(/[\r\n\t\u00a0|]/g, " ").replace(/[–—]/g, "-").replace(/\./g, "").replace(/,/g, " ")
-      .normalize("NFKD").replace(/[^\x00-\x7f]/g, "");
+    // Primeiro troca os caracteres parecidos (reticências, barra larga, frações); só depois tira o que atrapalha
+    return texto(v).replace(/(\d)(?=[\u00bc-\u00be\u2150-\u215e])/g, "$1 ").normalize("NFKD").replace(/\u2044/g, "/")
+      .replace(/[\x00-\x1f\x7f|]/g, " ").replace(/[–—]/g, "-").replace(/\./g, "").replace(/,/g, " ").replace(/[^\x20-\x7e]/g, "");
   }
+  const temTexto = limpo => /[a-z0-9]/i.test(limpo);
   /** Para comparar textos: sem acento, minúsculas e espaços únicos. */
   const chave = limpo => limpo.toLowerCase().replace(/\s+/g, " ").trim();
   const chaveHistorico = limpo => chave(limpo).replace(/[\s-]*parcela \(.*?\)/g, "").trim();
@@ -416,13 +418,22 @@
 
   /*
    * Memória da empresa: Map de código(fornecedor + histórico) -> { contas: [débito], mes: "aaaa-mm" }.
-   * O código não revela o nome. Parcela, mês e números mudam a cada fechamento, por isso saem da chave.
+   * O código evita guardar o nome escrito, mas quem já desconfia de um nome consegue confirmar: não é segredo.
+   * Parcela, data, mês e número de nota mudam a cada fechamento, por isso saem da chave. Outros números ficam:
+   * "DARF 0561" e "DARF 2089", ou "loja 1" e "loja 2", são coisas diferentes.
    */
-  const MESES = /\b(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\b/g;
+  const VERSAO_MEMORIA = "2:";
+  const MUDA_TODO_MES = [
+    /\bparcelas?\b[\s:]*\(?\s*\d+(\s*(\/|de)\s*\d+)?\s*\)?/g,
+    /\b\d{1,4}([\/-]\d{1,4}){1,2}\b/g,
+    /\b(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)[\s\/-]*(20)?\d\d\b/g,
+    /\b(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\b([\s\/-]*(de\s+)?(20)?\d\d\b)?/g,
+    /\b(nfs?-?e?|notas?( fiscal| fiscais)?|pedido|boleto|fatura|recibo|doc|documento)\b[\s:#-]*((no|nr|num|numero)\b[\s:#-]*)?\d+\b/g
+  ];
   function chaveMemoria(r) {
-    const so = s => s.replace(/[^a-z]+/g, " ").trim();
-    const forn = chave(r.fornLimpo), hist = so(chaveHistorico(r.histLimpo).replace(MESES, " "));
-    return forn && hist && r.chaveHist ? hash(forn + "\u0001" + hist) : "";
+    const forn = chave(r.fornLimpo);
+    const hist = MUDA_TODO_MES.reduce((s, re) => s.replace(re, " "), chave(r.histLimpo)).replace(/[^a-z0-9]+/g, " ").trim();
+    return temTexto(forn) && hist && r.chaveHist ? VERSAO_MEMORIA + hash(forn + "\u0001" + hist) : "";
   }
 
   const chaveMes = d => `${d.ano}-${dois(d.mes)}`;
@@ -439,6 +450,7 @@
     "valor-zero": ["Valor zerado ou negativo", "Pagamento precisa ter valor maior que zero. Confira o valor no comprovante."],
     codHistorico: ["Código do histórico ausente ou inválido", "Preencha o código do histórico só com algarismos."],
     fornecedor: ["Fornecedor vazio", "Preencha o nome do fornecedor."],
+    "fornecedor-ilegivel": ["Fornecedor sem letras nem números", "O nome some no TXT, porque só vão letras sem acento e números. Escreva o nome do fornecedor desse jeito na planilha."],
     "historico-vazio": ["Histórico vazio", "Escreva do que se trata o pagamento, para a contabilidade conseguir classificar."],
     "debito-igual-credito": ["Conta débito igual à conta crédito", "O lançamento se anula: tira e põe na mesma conta. Escolha a conta débito certa. Se a errada for a conta crédito, corrija na planilha."],
     "texto-longo": ["Texto longo para importar", `No TXT, fornecedor e histórico vão juntos. Com mais de ${TEXTO_LONGO} caracteres, alguns sistemas contábeis cortam ou recusam o texto. Encurte o histórico ou confirme o limite com a contabilidade.`],
@@ -528,6 +540,7 @@
       else if (r.centavos <= 0) aponta("erro", "valor-zero", r);
       if (tem("codHistorico") && !ruim("codHistorico") && !/^\d+$/.test(r.codHistorico)) aponta("erro", "codHistorico", r);
       if (!r.fornecedor) aponta("erro", "fornecedor", r);
+      else if (!ruim("fornecedor") && !temTexto(r.fornLimpo)) aponta("erro", "fornecedor-ilegivel", r);
       for (const qual of ["debito", "credito"]) {
         if (!tem(qual) || ruim(qual)) continue;
         const conta = r[qual];
@@ -536,7 +549,7 @@
         else if (plano.get(conta).totalizadora) aponta("erro", qual + "-totalizadora", r, qual);
       }
       if (tem("credito") && r.debito === r.credito && plano.has(r.debito) && !plano.get(r.debito).totalizadora) aponta("erro", "debito-igual-credito", r, "debito");
-      if (!r.historico) aponta("aviso", "historico-vazio", r);
+      if (!temTexto(r.histLimpo)) aponta("aviso", "historico-vazio", r);
       if (complemento(r).length > TEXTO_LONGO) aponta("aviso", "texto-longo", r, null, `${complemento(r).length} caracteres`);
     }
 
@@ -549,11 +562,12 @@
     };
 
     if (tem("numero")) {
-      for (const [numero, rs] of agrupa(registros.filter(r => r.numero && !r.numeroRuim), r => r.numero)) {
-        if (rs.length > 1) rs.forEach(r => aponta("erro", "numero-repetido", r, null, `O número ${numero} aparece ${rs.length} vezes`));
+      const semZeros = n => n.replace(/^0+(?=\d)/, "");
+      for (const [numero, rs] of agrupa(registros.filter(r => r.numero && !r.numeroRuim), r => semZeros(r.numero))) {
+        if (rs.length > 1) rs.forEach(r => aponta("erro", "numero-repetido", r, null, `O número ${rs.every(r => r.numero === rs[0].numero) ? rs[0].numero : numero} aparece ${rs.length} vezes`));
       }
       const g = porTipo.get("numero-repetido");
-      if (g) g.quantidade = new Set(g.itens.map(i => i.numero)).size;
+      if (g) g.quantidade = new Set(g.itens.map(i => semZeros(i.numero))).size;
     }
 
     // Avisos que falam de um conjunto de lançamentos contam como um só
@@ -700,6 +714,32 @@
   const idTrabalho = (empresa, aba, cabecalho, mapa) =>
     hash(JSON.stringify([empresa, aba.original, cabecalho, CAMPOS.map(c => (mapa[c.id] >= 0 ? mapa[c.id] : -1)), aba.linhas]));
 
+  /** Reconhece a aba pelo conteúdo, sem depender das colunas: serve para achar o trabalho salvo ao reabrir. */
+  const idFolha = aba => hash(JSON.stringify([aba.original, aba.linhas]));
+
+  /**
+   * Leva as correções para uma versão nova do arquivo. Só vale na linha que ainda é o mesmo lançamento
+   * (número, fornecedor, contas e histórico iguais). Se o arquivo novo já traz a correção, não há o que levar.
+   * perdidas: linhas em que a correção não serve mais.
+   */
+  function levaEdicoes(edicoes, antigas, novas, mapa) {
+    const porN = ls => new Map(ls.map(l => [l.n, l.c]));
+    const cel = (c, campo) => (mapa[campo] >= 0 ? inteiro(c[mapa[campo]]) : "");
+    const original = porN(antigas), corrigida = porN(aplica(antigas, mapa, edicoes).linhas), nova = porN(novas), campos = new Map();
+    for (const e of edicoes) if (e.campos) for (const n of e.linhas) campos.set(n, [...(campos.get(n) || []), ...Object.keys(e.campos)]);
+    const leva = new Set(), perdidas = [];
+    for (const [n, cs] of campos) {
+      const a = original.get(n), b = nova.get(n);
+      if (a && b && cs.every(c => cel(b, c) === cel(corrigida.get(n), c))) continue;
+      if (a && b && ["numero", "fornecedor", ...EDITAVEIS].every(c => cel(a, c) === cel(b, c))) leva.add(n);
+      else perdidas.push(n);
+    }
+    return {
+      perdidas: perdidas.sort((x, y) => x - y),
+      edicoes: validaEdicoes(edicoes.map(e => (e.campos ? { ...e, linhas: e.linhas.filter(n => leva.has(n)) } : e)))
+    };
+  }
+
   /** Correções vindas do navegador: aceita só o que conhece e numera de novo. */
   function validaEdicoes(lista) {
     const boas = [];
@@ -836,31 +876,45 @@
 
   /** Guarda a conta de cada fornecedor + histórico. Deixa de fora o que ainda é duvidoso, para não aprender erro. */
   function aprende(res, memoria) {
-    const duvida = p => p.tipo === "sequencia" || p.tipo === "memoria";
-    const fora = new Set([...res.problemas.filter(duvida), ...(res.aceitos || []).map(a => a.problema).filter(p => p.tipo === "sequencia")]
+    const aberta = p => ["sequencia", "historico-contas", "memoria", "data-futura"].includes(p.tipo);
+    const sempre = p => ["sequencia", "data-futura"].includes(p.tipo); // nem marcadas como certas
+    const fora = new Set([...res.problemas.filter(aberta), ...(res.aceitos || []).map(a => a.problema).filter(sempre)]
       .flatMap(p => p.itens.map(i => i.linha)));
     const vistos = new Map();
-    let aprendidos = 0;
+    let candidatos = 0;
     for (const r of res.registros) {
       const k = chaveMemoria(r);
       if (!k || !r.data || !r.debito || fora.has(r.linha)) continue;
-      aprendidos++;
-      const v = vistos.get(k) || { contas: [], mes: "" }, m = chaveMes(r.data);
+      candidatos++;
+      const v = vistos.get(k) || { contas: [], mes: "", linhas: 0 }, m = chaveMes(r.data);
+      v.linhas++;
       if (!v.contas.includes(r.debito)) v.contas.push(r.debito);
       if (m > v.mes) v.mes = m;
       vistos.set(k, v);
     }
     const nova = new Map(memoria);
     // Conferir de novo um mês antigo não apaga o que veio depois
-    for (const [k, v] of vistos) if (!nova.has(k) || v.mes >= nova.get(k).mes) nova.set(k, v);
-    return { memoria: nova, aprendidos, fora: res.registros.length - aprendidos };
+    let aprendidos = 0;
+    for (const [k, { contas, mes, linhas }] of vistos) {
+      if (nova.has(k) && mes < nova.get(k).mes) continue;
+      nova.set(k, { contas, mes });
+      aprendidos += linhas;
+    }
+    return { memoria: nova, aprendidos, antigos: candidatos - aprendidos, fora: res.registros.length - candidatos };
+  }
+
+  /** Junta duas memórias da mesma empresa; em cada item vale o mês mais novo e, no empate, a atual. */
+  function juntaMemoria(atual, outra) {
+    const m = new Map(atual);
+    for (const [k, v] of outra) if (!m.has(k) || v.mes > m.get(k).mes) m.set(k, v);
+    return m;
   }
 
   const memoriaParaJson = m => Object.fromEntries([...m].map(([k, v]) => [k, [v.mes, ...v.contas]]));
   function memoriaDeJson(o) {
     const m = new Map();
     for (const [k, v] of Object.entries(o && typeof o === "object" ? o : {})) {
-      if (Array.isArray(v) && v.length > 1 && v.every(x => typeof x === "string" && x) && /^\d{4}-\d{2}$/.test(v[0])) m.set(k, { mes: v[0], contas: v.slice(1) });
+      if (k.startsWith(VERSAO_MEMORIA) && Array.isArray(v) && v.length > 1 && v.every(x => typeof x === "string" && x) && /^\d{4}-\d{2}$/.test(v[0])) m.set(k, { mes: v[0], contas: v.slice(1) });
     }
     return m;
   }
@@ -925,10 +979,13 @@
     return { motivos, conteudo: linhas.join("\r\n") + "\r\n\r\n" };
   }
 
-  /** Sequências suspeitas que vão para o TXT, mesmo as marcadas como certas: conta que existe no plano não dá erro. */
+  /**
+   * Contas que podem estar erradas no TXT sem dar erro, porque existem no plano. A sequência aparece mesmo marcada
+   * como certa; o mesmo histórico em contas diferentes, só enquanto ninguém confirmou.
+   */
   function sequenciasNoTxt(res) {
     const marcadas = (res.aceitos || []).map(a => a.problema);
-    return [...res.problemas, ...marcadas].filter(p => p.tipo === "sequencia").map(p => {
+    return [...res.problemas, ...marcadas].filter(p => p.tipo === "sequencia" || (p.tipo === "historico-contas" && !marcadas.includes(p))).map(p => {
       const porConta = new Map();
       for (const i of p.itens) porConta.set(i.conta, [...(porConta.get(i.conta) || []), i]);
       return {
@@ -939,7 +996,7 @@
   }
 
   /** Linhas que vão para o TXT sem histórico, mesmo com o aviso marcado como certo. */
-  const semHistoricoNoTxt = res => res.registros.filter(r => !r.histLimpo.trim()).map(r => r.linha);
+  const semHistoricoNoTxt = res => res.registros.filter(r => !temTexto(r.histLimpo)).map(r => r.linha);
 
   // ---------- Cópia dos planos (JSON) ----------
 
@@ -978,6 +1035,6 @@
     lePlano, achaCabecalho, sugereColunas, assinatura, letraColuna, validaMapa, limpa, confere, plural,
     celulaCsv, relatorioCsv, geraTxt, validaEmpresas, aproveitaEmpresas, naoConferidos, SEM_TOTALIZADORAS, compacta, expande,
     chaveAviso, confereCorrigida, buscaContas, planilhaCorrigida, mudancasCsv, sequenciasNoTxt, semHistoricoNoTxt,
-    chaveMes, mostraMes, idTrabalho, validaEdicoes, aprende, memoriaParaJson, memoriaDeJson
+    chaveMes, mostraMes, idTrabalho, validaEdicoes, idFolha, levaEdicoes, aprende, juntaMemoria, memoriaParaJson, memoriaDeJson
   };
 });

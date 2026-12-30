@@ -13,7 +13,7 @@
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; background: var(--fundo); color: var(--tinta); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+body { margin: 0; overflow-wrap: break-word; background: var(--fundo); color: var(--tinta); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
 .largura { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
 h1, h2, h3, p, dl, dd { margin: 0; }
 p { max-width: 80ch; }
@@ -24,6 +24,7 @@ h2 { font-size: 1.25rem; line-height: 1.3; display: flex; align-items: center; g
 h3 { font-size: 1rem; margin-top: 8px; }
 .topo { background: var(--folha); border-bottom: 1px solid var(--linha); padding: 20px 0; }
 .topo p { margin-top: 6px; }
+#planilha-lida, #contexto { overflow-wrap: anywhere; }
 main.largura { padding-top: 24px; padding-bottom: 32px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .apoio { color: var(--apoio); font-size: .9375rem; }
 

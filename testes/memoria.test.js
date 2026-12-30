@@ -61,7 +61,8 @@ test("guardar um mês antigo não apaga o mais novo", () => {
 });
 
 test("duas contas no mesmo mês: aceita qualquer uma e não sugere", () => {
-  const { memoria } = guarda([["60", "Loja", "Papel"], ["70", "Loja", "Papel"]]);
+  const ls = [["60", "Loja", "Papel"], ["70", "Loja", "Papel"]], p = confere(ls).problemas[0];
+  const { memoria } = R.aprende(confere(ls, null, [{ id: 1, certo: R.chaveAviso(p) }]), new Map());
   assert.equal(avisos(confere([["70", "Loja", "Papel"]], memoria)).length, 0);
   assert.equal(avisos(confere([["61", "Loja", "Papel"]], memoria))[0].sugestao, null);
 });

@@ -116,12 +116,13 @@ test("lista de mudanças traz antes, depois e avisos aceitos, sem fórmula execu
 
 test("sequência suspeita acompanha o TXT mesmo marcada como certa, e some quando corrigida", () => {
   const p = confere([]).problemas.find(x => x.tipo === "sequencia");
-  assert.equal(R.sequenciasNoTxt(confere([]))[0].marcada, false);
-  const [s] = R.sequenciasNoTxt(confere([{ id: 1, certo: R.chaveAviso(p) }]));
+  const sequencia = r => R.sequenciasNoTxt(r).filter(s => s.titulo === p.titulo);
+  assert.equal(sequencia(confere([]))[0].marcada, false);
+  const [s] = sequencia(confere([{ id: 1, certo: R.chaveAviso(p) }]));
   assert.equal(s.marcada, true);
   assert.equal(s.contas[0], "501 Imposto Exemplo a recolher: 1 lançamento");
   assert.equal(s.contas.length, 4);
-  assert.deepEqual(R.sequenciasNoTxt(confere([troca(1, [7, 8, 9], { debito: "501" })])), []);
+  assert.deepEqual(sequencia(confere([troca(1, [7, 8, 9], { debito: "501" })])), []);
 });
 
 // número, data, débito, crédito, valor, código do histórico, fornecedor, "de", histórico

@@ -185,6 +185,8 @@ dialog.largo { scroll-padding-bottom: 88px; width: min(720px, calc(100vw - 32px)
   .topo p { grid-column: 1 / -1; margin-top: 8px; }
   .filtro, .barra .acoes { width: 100%; }
   .filtro label { flex: 1 1 0; justify-content: center; gap: 6px; padding: 0 4px; font-size: .9375rem; white-space: nowrap; }
+  #filtro-docs label { padding: 4px; font-size: .875rem; line-height: 1.25; white-space: normal; }
+  #filtro-docs input { width: 18px; height: 18px; }
   th, td { padding: 8px 10px; }
   #form-edicao .acoes { flex-wrap: nowrap; }
   #form-edicao .acoes > .botao { flex: 1 1 auto; padding: 8px 10px; }

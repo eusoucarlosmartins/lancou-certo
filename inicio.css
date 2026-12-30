@@ -1,0 +1,73 @@
+/* Só da página inicial. Cores, botões e tabela vêm de estilo.css. */
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+.inicio section[id] { scroll-margin-top: 8px; }
+.inicio main:focus { outline: none; }
+.inicio .botao { text-decoration: none; }
+.inicio p { max-width: 65ch; }
+.pular { position: absolute; left: -999px; }
+.pular:focus { left: 16px; top: 8px; z-index: 3; padding: 12px 16px; background: var(--folha); color: var(--tinta); }
+
+.cabeca { background: var(--folha); border-bottom: 1px solid var(--linha); padding: 12px 0; }
+.cabeca .largura { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; }
+.logo { display: inline-flex; align-items: center; gap: 12px; min-height: 44px; font-size: 1.25rem; font-weight: 700; letter-spacing: -.015em; color: var(--acao); text-decoration: none; white-space: nowrap; }
+.logo .marca { width: 40px; height: 40px; }
+.cabeca nav { display: flex; flex-wrap: wrap; gap: 0 20px; margin-left: auto; }
+.cabeca nav a { display: inline-flex; align-items: center; min-height: 44px; color: var(--tinta); text-decoration: none; }
+.cabeca nav a:hover { text-decoration: underline; text-underline-offset: 4px; }
+
+.abertura { padding: 64px 0 72px; }
+.abertura .largura { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 56px; align-items: center; }
+.inicio h1 { display: block; font-size: clamp(2rem, 1.2rem + 2.6vw, 3rem); line-height: 1.12; letter-spacing: -.025em; text-wrap: balance; }
+.promessa { display: grid; gap: 20px; }
+.promessa > p:not(.apoio) { font-size: 1.125rem; }
+
+.amostra { margin: 0; background: var(--folha); border: 1px solid var(--linha); border-radius: 6px; }
+.amostra caption { text-align: left; padding: 14px 16px; color: var(--apoio); }
+.amostra table { font-size: 1rem; }
+.amostra th, .amostra td { padding: 10px 16px; }
+.amostra b { color: var(--aviso); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
+.amostra .suspeita { background: var(--aviso-fundo); }
+.amostra figcaption { padding: 14px 16px 16px; border-top: 1px solid var(--linha); }
+.inicio .selo { color: var(--aviso); background: var(--aviso-fundo); box-shadow: inset 0 0 0 1px var(--aviso-linha); }
+
+.bloco { padding: 56px 0; border-top: 1px solid var(--linha); }
+.bloco:nth-of-type(even) { background: var(--folha); }
+.inicio h2 { display: block; font-size: 1.75rem; line-height: 1.2; letter-spacing: -.02em; }
+.bloco h2 + p { margin-top: 12px; }
+.inicio h3 { margin: 0; font-size: 1.125rem; }
+
+.ferramentas { list-style: none; margin: 32px 0 0; padding: 0; }
+.ferramentas li { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr) minmax(0, 4fr); gap: 4px 32px; padding: 20px 0; border-top: 1px solid var(--linha); }
+.ferramentas h3 { grid-row: 1 / 3; }
+.ferramentas .selo { margin: 0; white-space: nowrap; }
+.precisa { grid-column: 2; color: var(--apoio); font-size: .9375rem; }
+.atalhos { grid-column: 3; grid-row: 1 / 3; display: flex; flex-wrap: wrap; gap: 0 20px; align-content: flex-start; justify-content: flex-end; margin-top: -10px; }
+.atalhos a { display: inline-flex; align-items: center; min-height: 44px; color: var(--acao); font-weight: 600; text-underline-offset: 4px; }
+
+.lados { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px 56px; margin-top: 28px; }
+.lados > div { display: grid; gap: 12px; align-content: start; }
+.lados ul { margin: 0; padding-left: 20px; display: grid; gap: 8px; }
+
+#duvidas details { border-top: 1px solid var(--linha); }
+#duvidas h2 + details { margin-top: 24px; }
+#duvidas summary { font-size: 1.0625rem; padding: 14px 0; }
+#duvidas details p { padding-bottom: 20px; }
+
+.fim { padding: 56px 0 64px; border-top: 1px solid var(--linha); }
+.fim .acoes { margin-top: 20px; }
+
+@media (max-width: 900px) {
+  .abertura { padding: 40px 0 48px; }
+  .abertura .largura, .lados { grid-template-columns: minmax(0, 1fr); gap: 32px; }
+  .ferramentas li { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .ferramentas h3, .precisa, .atalhos { grid-column: 1; grid-row: auto; }
+  .atalhos { justify-content: flex-start; margin: 0; }
+  .bloco { padding: 40px 0; }
+}
+@media (max-width: 640px) {
+  .cabeca nav { order: 3; width: 100%; margin: 0; justify-content: space-between; gap: 0 12px; }
+  .cabeca .largura > .botao { display: none; }
+  .promessa .botao, .fim .botao { width: 100%; }
+  .amostra th, .amostra td { padding: 10px 8px; }
+}

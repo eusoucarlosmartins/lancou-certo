@@ -30,6 +30,8 @@ h3 { font-size: 1rem; margin-top: 8px; }
 .topo { background: var(--folha); border-bottom: 1px solid var(--linha); padding: 14px 0; }
 .topo .largura { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 14px; align-items: center; }
 .topo p { max-width: none; margin-top: 2px; font-size: .9375rem; }
+.topo .largura:has(.volta) { grid-template-columns: auto minmax(0, 1fr) auto; }
+.volta { grid-column: 3; grid-row: 1 / 3; display: inline-flex; align-items: center; min-height: 44px; color: var(--acao); font-weight: 600; text-underline-offset: 4px; }
 .marca { grid-row: 1 / 3; width: 48px; height: 48px; }
 .marca-fundo { fill: var(--acao); }
 .marca-linhas, .marca-certo { fill: none; stroke: var(--acao-tinta); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }

@@ -1493,4 +1493,18 @@
   desenhaPassos();
   // Apaga de vez o que passou do prazo; com dados danificados não mexe, para o aviso não sumir na próxima abertura
   if (!avisaDanificados() && (leSalvo(CHAVE_TRABALHOS) || leSalvo(CHAVE_DOCS))) alteraTrabalhos(() => {});
+
+  // Atalhos da página inicial: abrem o exemplo já no passo certo
+  const atalho = /^#exemplo(?:-(extrato|txt|documentos|resumo))?$/.exec(window.location.hash);
+  if (atalho) {
+    window.history.replaceState(null, "", window.location.pathname); // recarregar não prende a pessoa no exemplo
+    $("ver-exemplo").click();
+    const alvo = { extrato: "passo-extrato", txt: "passo-txt", documentos: "passo-fechar", resumo: "bloco-resumo" }[atalho[1]];
+    if (alvo) {
+      const titulo = $(alvo).querySelector("h2, h3");
+      titulo.tabIndex = -1;
+      titulo.focus({ preventScroll: true });
+      $(alvo).scrollIntoView({ block: "start" });
+    }
+  }
 })();

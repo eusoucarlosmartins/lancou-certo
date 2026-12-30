@@ -15,7 +15,8 @@ Atualizado em: 30/12/2026
 | `extrato.js` | Leitura do OFX e comparação com os pagamentos, sem tela |
 | `fechamento.js` | Marcação de documentos e resumo para a contabilidade, sem tela |
 | `app.js` | Tela e o que fica salvo no navegador |
-| `index.html`, `estilo.css` | Página |
+| `index.html`, `inicio.css` | Página inicial: o que é, para quem e atalhos. Sem JavaScript |
+| `conferir.html`, `estilo.css` | A ferramenta. Endereço com `#exemplo`, `#exemplo-extrato`, `-txt`, `-documentos` ou `-resumo` abre o exemplo no passo certo |
 | `exemplo.js` | Dados inventados do "Ver com exemplo" |
 | `testes/` | `node --test "testes/*.test.js"` |
 | `vendor/` | Leitura de Excel (SheetJS), sem alteração |
@@ -42,6 +43,8 @@ Atualizado em: 30/12/2026
 | 30/12/2026 | Botão verde só no próximo passo; nenhum "certo" verde na situação | Verde ali daria confiança falsa: aviso pode continuar aberto |
 | 30/12/2026 | Documento: quem marca é a pessoa; o resumo conta os não marcados e diz que não é aprovação | A página não vê os documentos, e a contabilidade decide quais servem |
 | 30/12/2026 | CNPJ ou CPF que não confere é aviso, não erro; o número não é repetido na tela de avisos nem nos relatórios | Não vai para o TXT, e CPF é dado pessoal |
+| 30/12/2026 | Página inicial no endereço principal; a ferramenta passou para `conferir.html` | Quem chega precisa entender o que é; o que está salvo no navegador continua valendo |
+| 30/12/2026 | Página inicial só diz o que existe: sem cliente, número, preço ou depoimento | Fase de teste |
 | 30/12/2026 | Publicar exige um "sim" próprio | Os pacotes 2 e 3 foram ao ar sem essa pergunta |
 
 ## Em aberto

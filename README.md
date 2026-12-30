@@ -29,4 +29,6 @@ Depois da conferência, dá para escolher o extrato da conta em OFX e ver o que 
 
 A pessoa marca qual documento tem de cada pagamento e baixa a lista do que falta. O resumo do fechamento é um arquivo de Excel para mandar à contabilidade; ele relata, não aprova. As marcações ficam salvas com as correções: só a linha e o tipo de documento.
 
-Testes: `node --test "testes/*.test.js"`
+Testes das regras: `node --test "testes/*.test.js"`
+
+Testes de tela: `node --test "testes/tela/*.test.js"`. Precisam do Playwright com Chromium.

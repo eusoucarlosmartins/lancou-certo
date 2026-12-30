@@ -18,7 +18,8 @@ Atualizado em: 30/12/2026
 | `index.html`, `inicio.css` | Página inicial: o que é, para quem e atalhos. Sem JavaScript |
 | `conferir.html`, `estilo.css` | A ferramenta. Endereço com `#exemplo`, `#exemplo-extrato`, `-txt`, `-documentos` ou `-resumo` abre o exemplo no passo certo |
 | `exemplo.js` | Dados inventados do "Ver com exemplo" |
-| `testes/` | `node --test "testes/*.test.js"` |
+| `testes/` | Regras: `node --test "testes/*.test.js"` |
+| `testes/tela/` | Tela, em navegador de verdade (Playwright): `node --test "testes/tela/*.test.js"`. Mudança de tela pede teste aqui. `salvo.js` guarda o que versões publicadas deixaram no navegador |
 | `vendor/` | Leitura de Excel (SheetJS), sem alteração |
 
 ## Regras e proibições
@@ -45,6 +46,8 @@ Atualizado em: 30/12/2026
 | 30/12/2026 | CNPJ ou CPF que não confere é aviso, não erro; o número não é repetido na tela de avisos nem nos relatórios | Não vai para o TXT, e CPF é dado pessoal |
 | 30/12/2026 | Página inicial no endereço principal; a ferramenta passou para `conferir.html` | Quem chega precisa entender o que é; o que está salvo no navegador continua valendo |
 | 30/12/2026 | Página inicial só diz o que existe: sem cliente, número, preço ou depoimento | Fase de teste |
+| 30/12/2026 | Testes de tela guardados no projeto e obrigatórios antes de publicar | Ficavam em pasta temporária e se perdiam com a sessão |
+| 30/12/2026 | Plugin ECC avaliado e não instalado | Grande demais, sem nada de contabilidade, roda comandos sozinho e pode gravar trechos do que é lido |
 | 30/12/2026 | Publicar exige um "sim" próprio | Os pacotes 2 e 3 foram ao ar sem essa pergunta |
 
 ## Em aberto

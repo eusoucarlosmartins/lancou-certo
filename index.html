@@ -130,14 +130,15 @@
         </div>
       </div>
       <div id="problemas"></div>
-      <div id="bloco-txt" class="txt" hidden>
-        <label class="marcar"><input type="checkbox" id="ligar-txt"> Gerar TXT (formato em teste)</label>
-        <div id="txt-corpo" hidden>
-          <p class="nota nota-aviso"><strong>A importação deste arquivo ainda não foi confirmada em nenhum sistema contábil.</strong> Antes de usar, peça para a contabilidade importar uma amostra em uma empresa de teste.</p>
-          <div id="txt-situacao"></div>
-          <button type="button" id="baixar-txt" class="botao">Baixar TXT</button>
-        </div>
-      </div>
+    </div>
+  </section>
+
+  <section id="passo-txt" class="passo" aria-labelledby="t-txt" hidden>
+    <h2 id="t-txt"><span class="numero" aria-hidden="true">4</span>Arquivo TXT para importar</h2>
+    <div class="conteudo">
+      <div id="txt-situacao" role="status"></div>
+      <p class="nota nota-aviso"><strong>Formato em teste.</strong> A importação ainda não foi confirmada em nenhum sistema contábil. Antes de usar, peça para a contabilidade importar uma amostra em uma empresa de teste.</p>
+      <div class="acoes"><button type="button" id="baixar-txt" class="botao principal">Baixar TXT</button></div>
     </div>
   </section>
 </main>

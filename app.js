@@ -168,7 +168,7 @@
     estado.resultado = null;
     estado.edicoes = [];
     travaPassos();
-    $("passo-resultado").hidden = true;
+    $("passo-resultado").hidden = $("passo-txt").hidden = true;
   }
 
   async function lendo(passo, arquivo, trabalho) {
@@ -412,11 +412,10 @@
     recalcula();
     estado.nomeEmpresa = empresa;
     estado.filtro = "tudo";
-    $("ligar-txt").checked = false;
     const primeira = linhas[estado.cabecalho + 1];
     $("contexto").textContent = `${empresa}. Planilha ${estado.arquivo}` + (estado.abas.length > 1 ? `, aba ${nome}` : "") +
       (primeira ? `, a partir da linha ${primeira.n}` : "") + `. Conferida em ${new Date().toLocaleDateString("pt-BR")}.`;
-    $("passo-resultado").hidden = false;
+    $("passo-resultado").hidden = $("passo-txt").hidden = false;
     desenhaResultado();
     $("t-resultado").focus({ preventScroll: true });
     $(estado.exemplo ? "faixa-exemplo" : "passo-resultado").scrollIntoView({ block: "start" });
@@ -700,20 +699,15 @@
   // ---------- TXT (formato em teste) ----------
 
   function desenhaTxt() {
-    // Escondido no piloto: só aparece com #txt no fim do endereço
-    $("bloco-txt").hidden = window.location.hash !== "#txt";
-    if (!estado.resultado) return;
-    const { avisos } = estado.resultado;
-    $("txt-corpo").hidden = !$("ligar-txt").checked;
+    const { avisos, mudancas } = estado.resultado;
     const { motivos, conteudo } = R.geraTxt(estado.resultado);
     $("txt-situacao").replaceChildren(...(motivos.length
-      ? [el("p", { textContent: "O TXT está bloqueado:" }), el("ul", {}, ...motivos.map(m => el("li", { textContent: m })))]
+      ? [el("p", { textContent: "O botão libera quando isto for resolvido:" }), el("ul", {}, ...motivos.map(m => el("li", { textContent: m })))]
       : [el("p", { textContent: `Pronto: ${R.plural(estado.resultado.quantidade, "lançamento", "lançamentos")}, R$ ${R.formataReais(estado.resultado.total)}.` +
+        (mudancas.length ? " O arquivo já sai com o que você corrigiu aqui." : "") +
         (avisos ? ` Há ${R.plural(avisos, "aviso não resolvido", "avisos não resolvidos")}.` : "") })]));
     $("baixar-txt").disabled = conteudo === null;
   }
-  window.addEventListener("hashchange", desenhaTxt);
-  $("ligar-txt").addEventListener("change", desenhaTxt);
   $("baixar-txt").addEventListener("click", () => {
     const { conteudo } = R.geraTxt(estado.resultado);
     if (conteudo !== null) baixa(semExtensao(estado.arquivo) + ".txt", conteudo, "text/plain");

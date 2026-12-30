@@ -99,9 +99,8 @@ input[type=radio], input[type=checkbox] { width: 20px; height: 20px; margin: 0; 
 .aviso .selo { color: var(--aviso); background: var(--aviso-fundo); }
 .problema .rolagem { margin-top: 4px; }
 .problema > .botao { justify-self: start; }
-.txt { border-top: 1px solid var(--linha-forte); padding-top: 12px; }
 .marcar { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
-#txt-corpo { display: grid; gap: 12px; justify-items: start; margin-top: 8px; }
+#txt-situacao ul { margin: 4px 0 0; padding-left: 20px; }
 
 .rodape { border-top: 1px solid var(--linha); padding: 20px 0 32px; color: var(--apoio); font-size: .9375rem; }
 .rodape p + p { margin-top: 4px; }
@@ -146,7 +145,7 @@ dialog.largo { width: min(720px, calc(100vw - 32px)); }
   :root { --fundo: #fff; --folha: #fff; --tinta: #000; --apoio: #333; --linha: #bbb; --linha-forte: #666; --acao: #000; --erro: #8a1f10; --aviso: #5c3e00; --erro-fundo: #fff; --aviso-fundo: #fff; --listra: #fff; color-scheme: light; }
   body { font-size: 11pt; }
   .resumo dd { font-size: 14pt; white-space: nowrap; }
-  .topo p, #passo-plano, #passo-planilha, .barra, .txt, #corrigida, #em-correcao, #feito, #mudancas .acoes, #mudancas .apoio, #lista-mudancas .botao, .acao, .problema > .acoes, #recado, #aviso-gravacao, #sair-exemplo, .problema > .botao { display: none !important; }
+  .topo p, #passo-plano, #passo-planilha, .barra, #passo-txt, #corrigida, #em-correcao, #feito, #mudancas .acoes, #mudancas .apoio, #lista-mudancas .botao, .acao, .problema > .acoes, #recado, #aviso-gravacao, #sair-exemplo, .problema > .botao { display: none !important; }
   .passo { border: 0; padding: 0; }
   .conteudo { padding: 0; }
   .largura { max-width: none; padding: 0; }

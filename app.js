@@ -10,7 +10,7 @@
   const estado = {
     empresas: [], ativa: "", exemplo: false, planoLido: null,
     arquivo: "", abas: null, aba: 0, cabecalho: -1, mapa: {}, lembrado: false, resultado: null, nomeEmpresa: "", filtro: "tudo",
-    bytes: null, contas: [], edicoes: [], mes: "", idTrabalho: "", salvo: true
+    bytes: null, contas: [], edicoes: [], mes: "", idTrabalho: "", salvo: true, memoria: new Map()
   };
   let soMemoria = false; // o que está na tela é mais novo que o salvo
   let naoGrava = false;  // gravar apagaria dados danificados sem cópia
@@ -155,6 +155,66 @@
     }
   }
 
+  // ---------- Memória de contas, por empresa ----------
+
+  const CHAVE_MEMORIA = CHAVE + ":contas";
+
+  function leMemorias() {
+    let d = null;
+    try { d = JSON.parse(window.localStorage.getItem(CHAVE_MEMORIA)); } catch (e) { /* sem acesso ou danificado: recomeça vazio */ }
+    return new Map(Object.entries(d && typeof d === "object" ? d : {}).map(([nome, m]) => [nome, R.memoriaDeJson(m)]).filter(([, m]) => m.size));
+  }
+  const memoriaDe = nome => leMemorias().get(nome) || new Map();
+
+  function alteraMemorias(muda) {
+    const ms = leMemorias();
+    muda(ms);
+    try {
+      if (ms.size) window.localStorage.setItem(CHAVE_MEMORIA, JSON.stringify(Object.fromEntries([...ms].map(([nome, m]) => [nome, R.memoriaParaJson(m)]))));
+      else window.localStorage.removeItem(CHAVE_MEMORIA);
+      return true;
+    } catch (e) {
+      return false;
+    } finally {
+      desenhaMemoria();
+    }
+  }
+
+  function desenhaMemoria() {
+    const e = empresaAtiva(), m = e ? memoriaDe(e.nome) : new Map();
+    $("memoria").hidden = !m.size;
+    if (m.size) $("info-memoria").textContent = `Contas lembradas desta empresa: ${R.plural(m.size, "combinação", "combinações")} de fornecedor e histórico. ` +
+      `Último fechamento guardado: ${R.mostraMes([...m.values()].reduce((a, v) => (v.mes > a ? v.mes : a), ""))}.`;
+  }
+
+  $("esquecer").addEventListener("click", async () => {
+    const nome = estado.ativa;
+    if (!(await confirma(`Esquecer as contas lembradas de "${nome}"? A página deixa de comparar com os meses anteriores.`, "Esquecer contas"))) return;
+    if (!alteraMemorias(ms => ms.delete(nome))) { recado("Não foi possível apagar. Tente de novo.", "erro"); return; }
+    limpaResultado();
+    recado("Contas esquecidas.");
+  });
+
+  function desenhaLembrar(msg) {
+    const { erros, quantidade } = estado.resultado, pode = !erros && quantidade > 0;
+    $("bloco-lembrar").hidden = estado.exemplo;
+    $("lembrar").disabled = !pode;
+    $("texto-lembrar").textContent = msg || (pode
+      ? "Guarde a conta de cada fornecedor e histórico. No próximo fechamento, a página avisa se algum for para outra conta. Faça isso só depois de confirmar as contas."
+      : "Corrija os erros antes de guardar as contas.");
+  }
+
+  $("lembrar").addEventListener("click", () => {
+    let feito = null;
+    const gravou = alteraMemorias(ms => {
+      feito = R.aprende(estado.resultado, ms.get(estado.nomeEmpresa) || new Map());
+      if (feito.memoria.size) ms.set(estado.nomeEmpresa, feito.memoria);
+    });
+    desenhaLembrar(!gravou ? "Este navegador não deixou guardar as contas."
+      : (feito.aprendidos ? `Pronto: guardamos as contas de ${R.plural(feito.aprendidos, "lançamento", "lançamentos")}.` : "Nenhuma conta foi guardada.") +
+        (feito.fora ? ` ${feito.fora === 1 ? "1 ficou" : `${feito.fora} ficaram`} de fora por falta de histórico, por sequência suspeita ou por aviso de conta diferente ainda aberto.` : ""));
+  });
+
   const idAtual = () => R.idTrabalho(estado.ativa, estado.abas[estado.aba], estado.cabecalho, estado.mapa);
 
   function guardaTrabalho() {
@@ -222,6 +282,7 @@
         (soMemoria ? "As últimas mudanças não foram salvas; veja o aviso no alto da página." : "Salvo neste navegador.") +
         (tot ? "" : " " + R.SEM_TOTALIZADORAS);
     }
+    desenhaMemoria();
     $("arquivo-planilha").disabled = !e;
     $("planilha-vazia").hidden = Boolean(e && estado.abas);
     $("planilha-vazia").textContent = e ? "Escolha a planilha de contas pagas do mês." : "Carregue primeiro o plano de contas da empresa.";
@@ -315,16 +376,17 @@
 
   $("excluir").addEventListener("click", async () => {
     const nome = estado.ativa;
-    if (!(await confirma(`Excluir o plano de contas de "${nome}" deste navegador? Só volta se você carregar de novo ou tiver uma cópia. As correções salvas dessa empresa também serão apagadas.`, "Excluir plano"))) return;
+    if (!(await confirma(`Excluir o plano de contas de "${nome}" deste navegador? Só volta se você carregar de novo ou tiver uma cópia. As correções salvas e as contas lembradas dessa empresa também serão apagadas.`, "Excluir plano"))) return;
     altera(() => { estado.empresas = estado.empresas.filter(e => e.nome !== nome); });
     alteraTrabalhos(ts => { for (const [id, t] of ts) if (t.empresa === nome) ts.delete(id); });
+    alteraMemorias(ms => ms.delete(nome));
     trocouEmpresa();
     $(estado.empresas.length ? "empresa" : "arquivo-plano").focus();
   });
 
   $("exportar").addEventListener("click", () => {
     carrega();
-    const dados = { formato: "planos-de-contas", versao: 1, empresas: estado.empresas.map(({ nome, contas }) => ({ nome, contas })) };
+    const dados = { formato: "planos-de-contas", versao: 1, empresas: estado.empresas.map(({ nome, contas }) => ({ nome, contas, memoria: R.memoriaParaJson(memoriaDe(nome)) })) };
     baixa("copia-planos-de-contas.json", JSON.stringify(dados), "application/json");
   });
 
@@ -336,9 +398,14 @@
     carrega();
     const trocar = novas.filter(n => estado.empresas.some(e => mesmoNome(e.nome, n.nome))).map(n => n.nome);
     if (trocar.length && !(await confirma(`Já há plano salvo para: ${trocar.join(", ")}. Trocar pelo da cópia?`, "Trocar planos"))) return;
-    altera(() => { for (const n of novas) guardaEmpresa(n.nome, n.contas); });
+    const memorias = novas.map((n, i) => [n.nome, R.memoriaDeJson(dados.empresas[i].memoria)]).filter(([, m]) => m.size);
+    let gravou = true;
+    altera(() => {
+      const nomes = new Map(novas.map(n => [n.nome, guardaEmpresa(n.nome, n.contas)]));
+      if (memorias.length) gravou = alteraMemorias(ms => { for (const [nome, m] of memorias) ms.set(nomes.get(nome), m); });
+    });
     trocouEmpresa();
-    recado(`Cópia importada: ${R.plural(novas.length, "empresa", "empresas")}.`);
+    recado(`Cópia importada: ${R.plural(novas.length, "empresa", "empresas")}.` + (gravou ? "" : " As contas lembradas não couberam neste navegador."), gravou ? "" : "aviso");
   }
 
   // ---------- Passo 2: planilha e colunas ----------
@@ -511,6 +578,7 @@
     estado.nomeEmpresa = empresa;
     estado.idTrabalho = estado.exemplo ? "" : idAtual();
     estado.salvo = true;
+    estado.memoria = estado.exemplo ? new Map() : memoriaDe(empresa); // a mesma até a próxima conferência
     const antes = estado.exemplo ? null : leTrabalhos().get(estado.idTrabalho);
     estado.edicoes = antes ? antes.edicoes : R.validaEdicoes(marcas);
     proximaEdicao = Math.max(proximaEdicao, estado.edicoes.length + 1);
@@ -524,7 +592,8 @@
     estado.filtro = "tudo";
     const primeira = linhas[estado.cabecalho + 1];
     $("contexto").textContent = `${empresa}. Planilha ${estado.arquivo}` + (estado.abas.length > 1 ? `, aba ${nome}` : "") +
-      (primeira ? `, a partir da linha ${primeira.n}` : "") + (estado.resultado.mes ? `. Fechamento de ${estado.resultado.mes}` : "") + `. Conferida em ${new Date().toLocaleDateString("pt-BR")}.`;
+      (primeira ? `, a partir da linha ${primeira.n}` : "") + (estado.resultado.mes ? `. Fechamento de ${estado.resultado.mes}` : "") + `. Conferida em ${new Date().toLocaleDateString("pt-BR")}.` +
+      (estado.memoria.size ? ` Comparamos ${R.plural(estado.resultado.reconhecidos, "lançamento", "lançamentos")} com os meses anteriores.` : "");
     $("passo-resultado").hidden = $("passo-txt").hidden = false;
     desenhaResultado();
     $("t-resultado").focus({ preventScroll: true });
@@ -535,6 +604,7 @@
     const d = new Date();
     estado.resultado = R.confereCorrigida(estado.abas[estado.aba].linhas.slice(estado.cabecalho + 1), estado.mapa, estado.contas, estado.edicoes, {
       mes: estado.mes === "varios" ? "" : estado.mes,
+      memoria: estado.memoria,
       hoje: estado.exemplo ? null : { ano: d.getFullYear(), mes: d.getMonth() + 1, dia: d.getDate() }
     });
     estado.edicoes = estado.resultado.edicoes;
@@ -572,6 +642,7 @@
     desenhaMudancas();
     desenhaProblemas();
     desenhaTxt();
+    desenhaLembrar();
   }
 
   function desenhaProblemas() {
@@ -637,7 +708,7 @@
 
   // ---------- Correções ----------
 
-  const TROCA_CONTA = /^(debito|credito)-|^sequencia$|^historico-contas$/;
+  const TROCA_CONTA = /^(debito|credito)-|^sequencia$|^historico-contas$|^memoria$/;
   const MUDA_HISTORICO = ["historico-vazio", "texto-longo"];
   let proximaEdicao = 1;
 

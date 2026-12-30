@@ -63,12 +63,16 @@
       </form>
       <details id="copia">
         <summary>Cópia de segurança dos planos</summary>
-        <p>Limpar o navegador ou trocar de computador apaga os planos salvos. Exporte uma cópia para guardar ou levar para outro computador. A cópia tem só os planos de contas, sem pagamentos.</p>
+        <p>Limpar o navegador ou trocar de computador apaga os planos salvos. Exporte uma cópia para guardar ou levar para outro computador. A cópia tem os planos e as contas lembradas, sem pagamentos.</p>
         <div class="acoes">
           <button type="button" id="exportar" class="botao">Exportar cópia</button>
           <span class="arquivo"><input type="file" id="arquivo-copia" accept=".json"><label for="arquivo-copia" class="botao">Importar cópia</label></span>
         </div>
       </details>
+      <div id="memoria" class="faixa" hidden>
+        <p id="info-memoria" class="apoio"></p>
+        <button type="button" id="esquecer" class="botao">Esquecer contas</button>
+      </div>
       <details id="trabalhos" hidden>
         <summary id="t-trabalhos"></summary>
         <p>Guardamos neste navegador as correções e os avisos marcados como certos, por 90 dias. A planilha não é guardada: para continuar, escolha o mesmo arquivo. Em computador compartilhado, apague ao terminar.</p>
@@ -151,6 +155,11 @@
       <div id="txt-situacao" role="status"></div>
       <p class="nota nota-aviso"><strong>Formato em teste.</strong> A importação ainda não foi confirmada em nenhum sistema contábil. Antes de usar, peça para a contabilidade importar uma amostra em uma empresa de teste.</p>
       <div class="acoes"><button type="button" id="baixar-txt" class="botao principal">Baixar TXT</button></div>
+      <div id="bloco-lembrar" class="painel">
+        <h3>Lembrar para o próximo mês</h3>
+        <p id="texto-lembrar" role="status"></p>
+        <div class="acoes"><button type="button" id="lembrar" class="botao">Lembrar estas contas</button></div>
+      </div>
     </div>
   </section>
 </main>

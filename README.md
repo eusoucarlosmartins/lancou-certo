@@ -13,4 +13,6 @@ Na conferência dá para trocar a conta e o histórico, marcar um aviso como cer
 
 As correções ficam salvas só no navegador, por 90 dias, sem a planilha. Ao escolher o mesmo arquivo, a página retoma o trabalho.
 
+Com **Lembrar estas contas**, a página guarda a conta de cada fornecedor e histórico, em código, e avisa no mês seguinte se algo mudar. Só sugere; quem troca é a pessoa.
+
 Testes: `node --test "testes/*.test.js"`

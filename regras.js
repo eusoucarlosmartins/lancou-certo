@@ -414,6 +414,17 @@
   const TEXTO_LONGO = 120;
   const chaveData = d => `${d.ano}${dois(d.mes)}${dois(d.dia)}`;
 
+  /*
+   * Memória da empresa: Map de código(fornecedor + histórico) -> { contas: [débito], mes: "aaaa-mm" }.
+   * O código não revela o nome. Parcela, mês e números mudam a cada fechamento, por isso saem da chave.
+   */
+  const MESES = /\b(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\b/g;
+  function chaveMemoria(r) {
+    const so = s => s.replace(/[^a-z]+/g, " ").trim();
+    const forn = chave(r.fornLimpo), hist = so(chaveHistorico(r.histLimpo).replace(MESES, " "));
+    return forn && hist && r.chaveHist ? hash(forn + "\u0001" + hist) : "";
+  }
+
   const chaveMes = d => `${d.ano}-${dois(d.mes)}`;
   const mostraMes = m => m.split("-").reverse().join("/");
 
@@ -463,7 +474,7 @@
    * opcoes.mes: "aaaa-mm" do fechamento; sem ele, só avisa se houver mais de um mês. opcoes.hoje: { ano, mes, dia }.
    */
   function confere(linhas, mapa, contas, opcoes) {
-    const { mes, hoje } = opcoes || {};
+    const { mes, hoje, memoria } = opcoes || {};
     const { plano, achaConta, nomeConta } = indicePlano(contas);
     const tem = campo => mapa[campo] >= 0;
     const problemas = [], porTipo = new Map(), registros = [];
@@ -607,6 +618,27 @@
       }
     }
 
+    // Um aviso por conta lembrada, para a troca poder ser feita em grupo
+    let reconhecidos = 0;
+    const diferentes = new Map();
+    for (const r of memoria && memoria.size ? registros : []) {
+      const antes = memoria.get(chaveMemoria(r));
+      const valem = antes ? antes.contas.filter(c => plano.has(c) && !plano.get(c).totalizadora) : [];
+      if (!valem.length) continue;
+      reconhecidos++;
+      if (valem.includes(r.debito)) continue;
+      const k = valem.join(" ");
+      if (!diferentes.has(k)) diferentes.set(k, { contas: valem, rs: [] });
+      diferentes.get(k).rs.push([r, antes.mes]);
+    }
+    for (const { contas: cs, rs } of diferentes.values()) {
+      avisaGrupo("memoria", `Conta diferente da última vez: antes foi ${cs.map(c => `${c} ${nomeConta(c)}`).join(" ou ")}`,
+        "O mesmo fornecedor, com o mesmo histórico, foi lançado em outra conta no fechamento que você guardou.",
+        "Veja qual conta é a certa. Se a de agora estiver certa, marque como certo.",
+        rs.map(([r, m]) => item(r, null, `Antes, em ${mostraMes(m)}: ${cs.join(" ou ")}`)),
+        cs.length === 1 ? { conta: cs[0], linhas: rs.map(([r]) => r.linha) } : null);
+    }
+
     if (!registros.length) {
       problemas.push({ nivel: "erro", tipo: "vazio", titulo: "Nenhum lançamento encontrado", explica: "", fazer: "Confira a aba e a linha do cabeçalho escolhidas.", itens: [], quantidade: 1 });
     }
@@ -617,7 +649,7 @@
     if (contas.length && !contas.some(c => c.totalizadora)) ressalvas.push(SEM_TOTALIZADORAS);
     if (soltas) ressalvas.push(`${plural(soltas, "linha sem data, conta e fornecedor não foi contada", "linhas sem data, conta e fornecedor não foram contadas")} como lançamento.`);
     return {
-      soltas, ressalvas, mes: nomeMes, foraDoMes: foraDoMes.map(r => r.linha),
+      soltas, ressalvas, reconhecidos, mes: nomeMes, foraDoMes: foraDoMes.map(r => r.linha),
       quantidade: registros.length, total, foraDoTotal: registros.length - legiveis.length,
       erros: soma("erro"), avisos: soma("aviso"), problemas, registros,
       // Metade das linhas ilegível quase sempre é coluna trocada, não erro de digitação
@@ -800,6 +832,39 @@
     return { bytes: saida, extensao };
   }
 
+  // ---------- Memória da empresa ----------
+
+  /** Guarda a conta de cada fornecedor + histórico. Deixa de fora o que ainda é duvidoso, para não aprender erro. */
+  function aprende(res, memoria) {
+    const duvida = p => p.tipo === "sequencia" || p.tipo === "memoria";
+    const fora = new Set([...res.problemas.filter(duvida), ...(res.aceitos || []).map(a => a.problema).filter(p => p.tipo === "sequencia")]
+      .flatMap(p => p.itens.map(i => i.linha)));
+    const vistos = new Map();
+    let aprendidos = 0;
+    for (const r of res.registros) {
+      const k = chaveMemoria(r);
+      if (!k || !r.data || !r.debito || fora.has(r.linha)) continue;
+      aprendidos++;
+      const v = vistos.get(k) || { contas: [], mes: "" }, m = chaveMes(r.data);
+      if (!v.contas.includes(r.debito)) v.contas.push(r.debito);
+      if (m > v.mes) v.mes = m;
+      vistos.set(k, v);
+    }
+    const nova = new Map(memoria);
+    // Conferir de novo um mês antigo não apaga o que veio depois
+    for (const [k, v] of vistos) if (!nova.has(k) || v.mes >= nova.get(k).mes) nova.set(k, v);
+    return { memoria: nova, aprendidos, fora: res.registros.length - aprendidos };
+  }
+
+  const memoriaParaJson = m => Object.fromEntries([...m].map(([k, v]) => [k, [v.mes, ...v.contas]]));
+  function memoriaDeJson(o) {
+    const m = new Map();
+    for (const [k, v] of Object.entries(o && typeof o === "object" ? o : {})) {
+      if (Array.isArray(v) && v.length > 1 && v.every(x => typeof x === "string" && x) && /^\d{4}-\d{2}$/.test(v[0])) m.set(k, { mes: v[0], contas: v.slice(1) });
+    }
+    return m;
+  }
+
   // ---------- Saídas ----------
 
   function mudancasCsv(res, empresa, arquivo, dia) {
@@ -913,6 +978,6 @@
     lePlano, achaCabecalho, sugereColunas, assinatura, letraColuna, validaMapa, limpa, confere, plural,
     celulaCsv, relatorioCsv, geraTxt, validaEmpresas, aproveitaEmpresas, naoConferidos, SEM_TOTALIZADORAS, compacta, expande,
     chaveAviso, confereCorrigida, buscaContas, planilhaCorrigida, mudancasCsv, sequenciasNoTxt, semHistoricoNoTxt,
-    chaveMes, mostraMes, idTrabalho, validaEdicoes
+    chaveMes, mostraMes, idTrabalho, validaEdicoes, aprende, memoriaParaJson, memoriaDeJson
   };
 });

@@ -39,5 +39,12 @@
     ["0019", d(24), "720", "10", 88.4, 25, "#N/D", "de", "Reparo elétrico"],
     ["", "", "", "", 6022.76, "", "", "", ""]
   ];
-  return { empresa: "Empresa Exemplo", arquivo: "exemplo-inventado.xlsx", contas, abas: [{ nome: "Exemplo", linhas: linhas.map((c, i) => ({ n: i + 1, c })) }] };
+  /** Arquivo Excel do exemplo, para testar "Baixar planilha corrigida". */
+  const bytes = XLSX => {
+    const celula = v => (typeof v === "object" ? { t: "n", v: Date.UTC(v.ano, v.mes - 1, v.dia) / 86400000 + 25569, z: "dd/mm/yyyy" } : v);
+    const livro = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(livro, XLSX.utils.aoa_to_sheet(linhas.map(l => l.map(celula))), "Exemplo");
+    return new Uint8Array(XLSX.write(livro, { type: "array", bookType: "xlsx" }));
+  };
+  return { bytes, empresa: "Empresa Exemplo", arquivo: "exemplo-inventado.xlsx", contas, abas: [{ nome: "Exemplo", original: "Exemplo", linhas: linhas.map((c, i) => ({ n: i + 1, c })) }] };
 });

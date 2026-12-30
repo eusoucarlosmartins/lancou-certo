@@ -1,0 +1,115 @@
+/* node --test "testes/*.test.js" */
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const XLSX = require("../vendor/xlsx.full.min.js");
+const R = require("../regras.js");
+const Exemplo = require("../exemplo.js");
+
+const contas = R.expande(Exemplo.contas), linhas = Exemplo.abas[0].linhas, mapa = R.sugereColunas(linhas, 0);
+const confere = edicoes => R.confereCorrigida(linhas.slice(1), mapa, contas, edicoes);
+const troca = (id, ls, campos) => ({ id, linhas: ls, campos, motivo: "" });
+
+test("sem correções, o resultado é o da conferência comum", () => {
+  const a = R.confere(linhas.slice(1), mapa, contas), b = confere([]);
+  assert.equal(b.erros, a.erros);
+  assert.equal(b.avisos, a.avisos);
+  assert.deepEqual(b.problemas, a.problemas);
+});
+
+test("a sugestão da sequência resolve as contas inexistentes e não muda a planilha lida", () => {
+  const original = JSON.stringify(linhas), antes = confere([]);
+  const { sugestao } = antes.problemas.find(p => p.tipo === "sequencia");
+  assert.deepEqual(sugestao, { conta: "501", linhas: [7, 8, 9] });
+  const r = confere([troca(1, sugestao.linhas, { debito: sugestao.conta })]);
+  assert.equal(r.erros, antes.erros - 2);
+  assert.equal(r.total, antes.total);
+  assert.ok(!r.problemas.some(p => ["sequencia", "debito-inexistente"].includes(p.tipo)));
+  assert.deepEqual(r.mudancas.map(m => [m.antes, m.antesNome, m.depois]),
+    [["502", "Taxa municipal a recolher", "501"], ["503", "não existe no plano", "501"], ["504", "não existe no plano", "501"]]);
+  assert.equal(JSON.stringify(linhas), original);
+});
+
+test("desfazer uma correção antiga mantém a mais nova da mesma linha", () => {
+  const a = troca(1, [8], { debito: "501" }), b = troca(2, [8], { debito: "502" });
+  assert.equal(confere([a, b]).mudancas[1].antes, "501");
+  assert.deepEqual(confere([b]).mudancas.map(m => [m.antes, m.depois]), [["503", "502"]]);
+});
+
+test("correção que não muda nada sai da lista", () => {
+  assert.equal(confere([troca(1, [7], { debito: "502" })]).edicoes.length, 0);
+});
+
+test("aviso marcado como certo sai da conta e volta se o lançamento mudar; erro não se aceita", () => {
+  const antes = confere([]), p = antes.problemas.find(x => x.tipo === "identicos"), certo = { id: 1, certo: R.chaveAviso(p) };
+  const r = confere([certo]);
+  assert.equal(r.avisos, antes.avisos - 1);
+  assert.equal(r.aceitos.length, 1);
+  const depois = confere([certo, troca(2, p.itens.map(i => i.linha), { debito: "710" })]);
+  assert.equal(depois.aceitos.length, 0);
+  assert.deepEqual(depois.edicoes.map(e => e.id), [2]);
+  const erro = antes.problemas.find(x => x.nivel === "erro");
+  assert.equal(confere([{ id: 1, certo: R.chaveAviso(erro) }]).erros, antes.erros);
+});
+
+test("a busca acha por código, classificação e nome sem acento, e nunca oferece totalizadora", () => {
+  const codigos = t => R.buscaContas(contas, t, 30).achadas.map(c => c.codigo);
+  assert.equal(codigos("501")[0], "501");
+  assert.deepEqual(codigos("eletrica"), ["720"]);
+  assert.deepEqual(codigos("recolher imposto"), ["501"]);
+  assert.deepEqual(codigos("2.01.01.01"), ["501", "502"]);
+  assert.deepEqual(codigos("DESPESAS GERAIS"), []);
+  assert.deepEqual(codigos("  "), []);
+  assert.equal(R.buscaContas(contas, "720", 1).achadas[0].grupo, "DESPESAS GERAIS");
+});
+
+function geraELe(bytes, nome, m, mudancas) {
+  const abas = R.leArquivo(bytes, nome, XLSX);
+  const p = R.planilhaCorrigida(bytes, nome, abas, 0, m, mudancas, XLSX);
+  return { p, abas: R.leArquivo(p.bytes, "x." + p.extensao, XLSX) };
+}
+
+test("planilha corrigida do exemplo relida dá o mesmo resultado da tela", () => {
+  const r = confere([troca(1, [7, 8, 9], { debito: "501" }), troca(2, [12], { historico: "Telefone; março" })]);
+  const { abas } = geraELe(Exemplo.bytes(XLSX), "e.xlsx", mapa, r.mudancas);
+  const relida = R.confere(abas[0].linhas.slice(1), mapa, contas);
+  assert.equal(relida.erros, r.erros);
+  assert.equal(relida.total, r.total);
+});
+
+for (const tipo of ["xlsx", "biff8"]) test(`${tipo}: mantém fórmulas, outras abas, tipo da coluna e linhas vazias`, () => {
+  const livro = XLSX.utils.book_new();
+  const f = XLSX.utils.aoa_to_sheet([["Data", "Débito", "Valor", "Fornecedor", "Histórico"], [],
+    [{ t: "n", v: 46084, z: "dd/mm/yyyy" }, 502, 0.1, "A", "x"], [{ t: "n", v: 46085, z: "dd/mm/yyyy" }, "", 1234.56, "B", "y"]]);
+  f.F3 = { t: "n", v: 1234.66, f: "SUM(C3:C4)" };
+  f["!ref"] = "A1:F4";
+  XLSX.utils.book_append_sheet(livro, f, "Março");
+  XLSX.utils.book_append_sheet(livro, XLSX.utils.aoa_to_sheet([["outra", 7]]), "Notas");
+  const bytes = new Uint8Array(XLSX.write(livro, { type: "array", bookType: tipo }));
+  const m = { data: 0, debito: 1, valor: 2, fornecedor: 3, historico: 4 };
+  const abas0 = R.leArquivo(bytes, "a.xls", XLSX);
+  const r = R.confereCorrigida(abas0[0].linhas.slice(1), m, contas, [troca(1, [3, 4], { debito: "501" }), troca(2, [4], { historico: "=1+1" })]);
+  const { p, abas } = geraELe(bytes, "a.xls", m, r.mudancas);
+  assert.deepEqual(abas[0].linhas.map(l => l.n), [1, 3, 4]);
+  assert.equal(abas[0].linhas[1].c[1], 501);
+  assert.equal(abas[0].linhas[2].c[1], 501);
+  assert.equal(abas[0].linhas[2].c[4], "=1+1");
+  assert.equal(abas[1].linhas[0].c[1], 7);
+  // O SheetJS não grava fórmula em .xls, então esse arquivo de teste já nasce sem ela
+  if (tipo === "xlsx") assert.equal(XLSX.read(p.bytes, { type: "array" }).Sheets["Março"].F3.f, "SUM(C3:C4)");
+});
+
+test("csv: muda só a célula, com valores negativos, aspas e linhas vazias intactos", () => {
+  const conteudo = 'Data;Débito;Valor;Fornecedor;Histórico\r\n\r\n03/03/2026;0502;-10,00;"A; ""B""";x\r\n';
+  const { abas, p } = geraELe(new TextEncoder().encode(conteudo), "a.csv", { debito: 1 }, [{ linha: 3, campo: "debito", antes: "0502", depois: "501" }]);
+  assert.deepEqual(abas[0].linhas[1], { n: 3, c: ["03/03/2026", "501", "-10,00", 'A; "B"', "x"] });
+  assert.equal(p.extensao, "csv");
+});
+
+test("lista de mudanças traz antes, depois e avisos aceitos, sem fórmula executável", () => {
+  const p = confere([]).problemas.find(x => x.tipo === "identicos");
+  const r = confere([{ ...troca(1, [8], { debito: "501" }), motivo: "=cmd" }, { id: 2, certo: R.chaveAviso(p) }]);
+  const csv = R.mudancasCsv(r, "E", "a.xlsx", "30/12/2026");
+  assert.match(csv, /8;0007;10\/03\/2026;Banco Modelo;1\.104,20;Conta débito;503;não existe no plano;501;Imposto Exemplo a recolher;'=cmd/);
+  assert.equal(csv.split("marcado como certo").length, 3);
+});

@@ -31,6 +31,8 @@
     <button type="button" id="sair-exemplo" class="botao">Sair do exemplo</button>
   </div>
 
+  <p id="em-correcao" class="nota nota-aviso" hidden>Você tem mudanças nesta planilha. Para trocar de plano, planilha ou colunas, baixe o que precisa e use <strong>Descartar tudo</strong>, no resultado.</p>
+
   <section id="passo-plano" class="passo" aria-labelledby="t-plano">
     <h2 id="t-plano"><span class="numero" aria-hidden="true">1</span>Plano de contas</h2>
     <div class="conteudo">
@@ -104,8 +106,19 @@
       <p id="contexto" class="apoio"></p>
       <dl id="resumo" class="resumo"></dl>
       <div id="alertas"></div>
+      <p id="feito" class="nota nota-feito" role="status" hidden></p>
+      <section id="mudancas" class="painel" aria-labelledby="t-mudancas" hidden>
+        <h3 id="t-mudancas" tabindex="-1"></h3>
+        <ul id="lista-mudancas"></ul>
+        <p class="apoio">O arquivo original não muda. A planilha corrigida é um arquivo novo, com os mesmos dados e fórmulas; cores, larguras e macros podem se perder. Nada disso fica salvo: baixe antes de fechar a página.</p>
+        <div class="acoes">
+          <button type="button" id="baixar-corrigida" class="botao principal">Baixar planilha corrigida</button>
+          <button type="button" id="baixar-mudancas" class="botao">Baixar lista de mudanças</button>
+          <button type="button" id="descartar" class="botao perigo">Descartar tudo</button>
+        </div>
+      </section>
       <div id="corrigida" class="faixa nota">
-        <p>Depois de corrigir e salvar no Excel, escolha o arquivo de novo.</p>
+        <p>Conta e histórico você corrige aqui mesmo. Data, valor e fornecedor, corrija no Excel, salve e escolha o arquivo de novo.</p>
         <span class="arquivo"><input type="file" id="arquivo-corrigido" accept=".xls,.xlsx,.xlsm,.csv"><label for="arquivo-corrigido" class="botao">Escolher o arquivo de novo</label></span>
       </div>
       <div class="barra">
@@ -131,7 +144,7 @@
 
 <footer class="rodape">
   <div class="largura">
-    <p>Esta página aponta o que parece errado, mas não corrige nada e pode deixar passar algum problema. A conferência final é da pessoa responsável.</p>
+    <p>Esta página aponta o que parece errado e só muda o que você mandar. Ela pode deixar passar algum problema. A conferência final é da pessoa responsável.</p>
     <p>Leitura de Excel: SheetJS Community Edition, licença Apache 2.0.</p>
   </div>
 </footer>
@@ -142,6 +155,37 @@
     <button type="button" id="dialogo-nao" class="botao">Cancelar</button>
     <button type="button" id="dialogo-sim" class="botao perigo"></button>
   </div>
+</dialog>
+
+<dialog id="edicao" class="largo" aria-labelledby="edicao-titulo">
+  <form id="form-edicao">
+    <h2 id="edicao-titulo"></h2>
+    <p id="edicao-lancamento"></p>
+    <div class="campo">
+      <label for="busca-conta" id="rotulo-busca"></label>
+      <input type="text" id="busca-conta" autocomplete="off" placeholder="Código ou parte do nome" aria-describedby="busca-situacao">
+      <p id="busca-situacao" class="apoio" role="status"></p>
+    </div>
+    <fieldset id="contas-achadas" class="opcoes"></fieldset>
+    <div class="campo" id="campo-historico">
+      <label for="novo-historico">Histórico</label>
+      <input type="text" id="novo-historico" maxlength="200" autocomplete="off">
+    </div>
+    <fieldset id="edicao-lista">
+      <legend>Em quais lançamentos</legend>
+      <label class="marcar"><input type="checkbox" id="marca-todos"> Marcar todos</label>
+      <div id="edicao-linhas" class="opcoes"></div>
+    </fieldset>
+    <div class="campo">
+      <label for="motivo">Motivo (opcional, vai na lista de mudanças)</label>
+      <input type="text" id="motivo" maxlength="200" autocomplete="off">
+    </div>
+    <p id="erro-edicao" class="erro-campo" role="alert"></p>
+    <div class="acoes">
+      <button type="button" id="edicao-cancelar" class="botao">Cancelar</button>
+      <button type="submit" id="edicao-aplicar" class="botao principal"></button>
+    </div>
+  </form>
 </dialog>
 
 <script src="vendor/xlsx.full.min.js"></script>

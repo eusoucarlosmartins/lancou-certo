@@ -73,7 +73,7 @@ th, td { text-align: left; vertical-align: top; padding: 8px 12px; border-bottom
 th { font-weight: 600; background: var(--listra); white-space: nowrap; }
 tbody tr:last-child td { border-bottom: 0; }
 th.num, .num { text-align: right; white-space: nowrap; }
-td.texto { min-width: 132px; overflow-wrap: anywhere; }
+td.texto { min-width: 116px; overflow-wrap: anywhere; }
 #previa td, #previa th { white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
 #previa th span { display: block; font-weight: 400; color: var(--apoio); }
 #previa th.usada, #previa th.usada span { color: var(--acao); }
@@ -109,6 +109,27 @@ dialog { border: 1px solid var(--linha-forte); border-radius: 6px; background: v
 dialog::backdrop { background: rgb(0 0 0 / .5); }
 dialog .acoes { margin-top: 20px; justify-content: flex-end; }
 
+.nota-feito { border-color: var(--acao); }
+.passo[inert] { opacity: .55; }
+#mudancas h3 { margin: 0; }
+#mudancas h3:focus, .problema h3:focus { outline: none; }
+#lista-mudancas { list-style: none; margin: 0; padding: 0; }
+#lista-mudancas li { display: flex; gap: 8px 16px; align-items: center; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--linha); }
+#lista-mudancas li > span { min-width: 0; overflow-wrap: anywhere; }
+#lista-mudancas .botao, td .botao { flex: none; white-space: nowrap; }
+td.acao { padding-top: 4px; padding-bottom: 4px; }
+dialog.largo { width: min(720px, calc(100vw - 32px)); }
+#form-edicao { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+#form-edicao .acoes { margin-top: 0; }
+#busca-situacao:empty, .opcoes:empty { display: none; }
+.opcoes { max-height: 240px; overflow-y: auto; border: 1px solid var(--linha); border-radius: 5px; }
+.opcoes label { display: flex; gap: 12px; align-items: center; min-height: 44px; padding: 8px 12px; font-weight: 400; cursor: pointer; border-top: 1px solid var(--linha); }
+.opcoes label:first-child { border-top: 0; }
+.opcoes label:has(:checked) { background: var(--listra); }
+.opcoes input { flex: none; }
+.opcoes span { min-width: 0; overflow-wrap: anywhere; }
+.opcoes small { display: block; font-size: .875rem; color: var(--apoio); }
+
 @media (max-width: 640px) {
   .largura { padding: 0 12px; }
   .passo { padding: 16px; }
@@ -125,7 +146,7 @@ dialog .acoes { margin-top: 20px; justify-content: flex-end; }
   :root { --fundo: #fff; --folha: #fff; --tinta: #000; --apoio: #333; --linha: #bbb; --linha-forte: #666; --acao: #000; --erro: #8a1f10; --aviso: #5c3e00; --erro-fundo: #fff; --aviso-fundo: #fff; --listra: #fff; color-scheme: light; }
   body { font-size: 11pt; }
   .resumo dd { font-size: 14pt; white-space: nowrap; }
-  .topo p, #passo-plano, #passo-planilha, .barra, .txt, #corrigida, #recado, #aviso-gravacao, #sair-exemplo, .problema > .botao { display: none !important; }
+  .topo p, #passo-plano, #passo-planilha, .barra, .txt, #corrigida, #em-correcao, #feito, #mudancas .acoes, #mudancas .apoio, #lista-mudancas .botao, .acao, .problema > .acoes, #recado, #aviso-gravacao, #sair-exemplo, .problema > .botao { display: none !important; }
   .passo { border: 0; padding: 0; }
   .conteudo { padding: 0; }
   .largura { max-width: none; padding: 0; }

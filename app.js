@@ -9,7 +9,8 @@
 
   const estado = {
     empresas: [], ativa: "", exemplo: false, planoLido: null,
-    arquivo: "", abas: null, aba: 0, cabecalho: -1, mapa: {}, lembrado: false, resultado: null, nomeEmpresa: "", filtro: "tudo"
+    arquivo: "", abas: null, aba: 0, cabecalho: -1, mapa: {}, lembrado: false, resultado: null, nomeEmpresa: "", filtro: "tudo",
+    bytes: null, contas: [], edicoes: []
   };
   let soMemoria = false; // o que está na tela é mais novo que o salvo
   let naoGrava = false;  // gravar apagaria dados danificados sem cópia
@@ -165,6 +166,8 @@
 
   function limpaResultado() {
     estado.resultado = null;
+    estado.edicoes = [];
+    travaPassos();
     $("passo-resultado").hidden = true;
   }
 
@@ -276,6 +279,7 @@
   function planilhaLida(bytes, nome) {
     const abas = R.leArquivo(bytes, nome, window.XLSX);
     estado.arquivo = nome;
+    estado.bytes = bytes;
     estado.abas = abas;
     desenhaPassos();
     abreAba(0);
@@ -402,7 +406,10 @@
 
   function confere(contas, empresa) {
     const { linhas, nome } = estado.abas[estado.aba];
-    estado.resultado = R.confere(linhas.slice(estado.cabecalho + 1), estado.mapa, contas);
+    estado.contas = contas;
+    estado.edicoes = [];
+    $("feito").hidden = true;
+    recalcula();
     estado.nomeEmpresa = empresa;
     estado.filtro = "tudo";
     $("ligar-txt").checked = false;
@@ -413,6 +420,12 @@
     desenhaResultado();
     $("t-resultado").focus({ preventScroll: true });
     $(estado.exemplo ? "faixa-exemplo" : "passo-resultado").scrollIntoView({ block: "start" });
+  }
+
+  function recalcula() {
+    estado.resultado = R.confereCorrigida(estado.abas[estado.aba].linhas.slice(estado.cabecalho + 1), estado.mapa, estado.contas, estado.edicoes);
+    estado.edicoes = estado.resultado.edicoes;
+    travaPassos();
   }
 
   function desenhaResultado() {
@@ -436,7 +449,8 @@
       i.addEventListener("change", () => { estado.filtro = v; desenhaProblemas(); });
       return el("label", {}, i, t);
     }));
-    $("corrigida").hidden = estado.exemplo || !r.problemas.length;
+    $("corrigida").hidden = estado.exemplo || !r.problemas.length || estado.edicoes.length > 0;
+    desenhaMudancas();
     desenhaProblemas();
     desenhaTxt();
   }
@@ -446,7 +460,8 @@
     telaAntesDeImprimir = null;
     const lista = r.problemas.filter(p => estado.filtro === "tudo" || p.nivel === estado.filtro);
     if (lista.length) { $("problemas").replaceChildren(...lista.map(p => desenhaProblema(p, POR_VEZ))); return; }
-    const texto = r.problemas.length ? (estado.filtro === "erro" ? "Nenhum erro nesta planilha." : "Nenhum aviso nesta planilha.")
+    const texto = !r.problemas.length && estado.edicoes.length ? "Nenhum problema restante, contando o que você mudou. Isso não garante que as contas escolhidas sejam as certas."
+      : r.problemas.length ? (estado.filtro === "erro" ? "Nenhum erro nesta planilha." : "Nenhum aviso nesta planilha.")
       : r.ressalvas.length ? "Nenhum problema no que conferimos. " + r.ressalvas.join(" ") + " Isso também não garante que as contas escolhidas sejam as certas."
       : "Nenhum problema apontado. Isso não garante que as contas escolhidas sejam as certas; passe o olho antes de importar.";
     $("problemas").replaceChildren(el("p", { class: "nota", textContent: texto }));
@@ -466,13 +481,14 @@
 
   function desenhaProblema(p, primeiras) {
     const comDetalhe = p.itens.some(i => i.detalhe), credito = p.tipo.startsWith("credito");
-    const corpo = el("tbody");
+    const corpo = el("tbody"), troca = TROCA_CONTA.test(p.tipo), corrige = troca || p.tipo === "historico-vazio";
     const linha = i => el("tr", {},
       el("td", { class: "num", textContent: i.linha }), el("td", { textContent: i.numero || "sem número" }), el("td", { textContent: i.data }),
       el("td", { class: "texto", textContent: i.fornecedor || "sem fornecedor" }), el("td", { class: "num", textContent: i.valor }),
       el("td", { class: "texto", textContent: i.conta ? `${i.conta} ${i.contaNome}` : "sem conta" }),
       el("td", { class: "texto", textContent: i.historico || "sem histórico" }),
-      comDetalhe ? el("td", { class: "texto", textContent: i.detalhe }) : null);
+      comDetalhe ? el("td", { class: "texto", textContent: i.detalhe }) : null,
+      corrige ? el("td", { class: "acao" }, botao("Corrigir", () => abreEdicao(p, [i]), `Corrigir linha ${i.linha}`)) : null);
     const mais = el("button", { type: "button", class: "botao" });
     const mostra = ate => {
       corpo.append(...p.itens.slice(corpo.children.length, ate).map(linha));
@@ -483,22 +499,199 @@
     mais.addEventListener("click", () => mostra(corpo.children.length + POR_VEZ));
     mostra(primeiras);
     const titulos = ["Linha", "Número", "Data", "Fornecedor", "Valor (R$)", credito ? "Conta crédito" : "Conta débito", "Histórico"].concat(comDetalhe ? ["Detalhe"] : []);
+    const acoes = [];
+    if (p.sugestao && p.sugestao.linhas.length) {
+      acoes.push(botao(`Usar a conta ${p.sugestao.conta} em ${R.plural(p.sugestao.linhas.length, "lançamento", "lançamentos")}`, () => abreEdicao(p, p.itens, p.sugestao)));
+    } else if (troca && p.itens.length > 1) acoes.push(botao("Trocar a conta de vários", () => abreEdicao(p, p.itens)));
+    if (p.nivel === "aviso") {
+      acoes.push(botao("Marcar como certo", () => muda({ certo: R.chaveAviso(p) }, "Aviso marcado como certo."), `Marcar como certo: ${p.titulo}`));
+    }
     return el("article", { class: "problema " + p.nivel },
-      el("h3", {}, el("span", { class: "selo", textContent: p.nivel === "erro" ? "Erro" : "Aviso" }), p.titulo + (p.quantidade > 1 ? ` (${p.quantidade})` : "")),
+      el("h3", { tabindex: "-1" }, el("span", { class: "selo", textContent: p.nivel === "erro" ? "Erro" : "Aviso" }), p.titulo + (p.quantidade > 1 ? ` (${p.quantidade})` : "")),
       p.explica ? el("p", { textContent: p.explica }) : null,
       el("p", {}, el("strong", { textContent: "O que fazer: " }), p.fazer),
       p.itens.length ? el("div", { class: "rolagem", role: "region", tabindex: "0", "aria-label": "Lançamentos: " + p.titulo },
-        el("table", {}, el("thead", {}, el("tr", {}, ...titulos.map((t, k) => el("th", { scope: "col", class: k === 0 || k === 4 ? "num" : "", textContent: t })))), corpo)) : null,
-      mais);
+        el("table", {}, el("thead", {}, el("tr", {}, ...titulos.map((t, k) => el("th", { scope: "col", class: k === 0 || k === 4 ? "num" : "", textContent: t })),
+          corrige ? el("th", { scope: "col", class: "acao", textContent: "Corrigir" }) : null)), corpo)) : null,
+      mais, acoes.length ? el("div", { class: "acoes" }, ...acoes) : null);
   }
+
+  // ---------- Correções ----------
+
+  const TROCA_CONTA = /^(debito|credito)-|^sequencia$|^historico-contas$/;
+  let proximaEdicao = 1;
+
+  function botao(texto, acao, rotulo) {
+    const b = el("button", { type: "button", class: "botao", textContent: texto });
+    if (rotulo) b.setAttribute("aria-label", rotulo);
+    b.addEventListener("click", acao);
+    return b;
+  }
+
+  /** Mudar plano, planilha ou colunas no meio invalidaria as correções; por isso os passos param. */
+  function travaPassos() {
+    const trava = estado.edicoes.length > 0 && !estado.exemplo;
+    $("passo-plano").inert = $("passo-planilha").inert = trava;
+    $("em-correcao").hidden = !trava;
+  }
+  window.addEventListener("beforeunload", ev => { if (estado.edicoes.length && !estado.exemplo) ev.preventDefault(); });
+
+  function redesenha(msg, antes) {
+    recalcula();
+    const r = estado.resultado;
+    $("feito").textContent = `${msg} Erros: ${antes.erros} antes, ${r.erros} agora. Avisos: ${antes.avisos} antes, ${r.avisos} agora.`;
+    $("feito").hidden = false;
+    desenhaResultado();
+    $(estado.edicoes.length ? "t-mudancas" : "t-resultado").focus({ preventScroll: true });
+    $("feito").scrollIntoView({ block: "nearest" });
+  }
+
+  function muda(edicao, msg) {
+    const antes = estado.resultado;
+    estado.edicoes = [...estado.edicoes, { id: proximaEdicao++, ...edicao }];
+    redesenha(msg, antes);
+  }
+
+  function desenhaMudancas() {
+    const { mudancas, aceitos } = estado.resultado, itens = [];
+    for (const e of estado.edicoes) {
+      const partes = [];
+      const aceito = aceitos.find(a => a.id === e.id);
+      if (aceito) partes.push(`Marcado como certo: ${aceito.problema.titulo}`);
+      for (const [campo, nome] of [["debito", "Conta débito"], ["credito", "Conta crédito"], ["historico", "Histórico"]]) {
+        const ms = mudancas.filter(m => m.id === e.id && m.campo === campo);
+        if (!ms.length) continue;
+        const de = [...new Set(ms.map(m => m.antes || "vazio"))];
+        partes.push(`${nome}: de ${resume(de)} para ${`${ms[0].depois} ${ms[0].depoisNome}`.trim()} (${ms.length === 1 ? "linha" : "linhas"} ${resume(ms.map(m => m.linha))})`);
+      }
+      const texto = partes.join(". ") + "." + (e.motivo ? ` Motivo: ${e.motivo}` : "");
+      itens.push(el("li", {}, el("span", { textContent: texto }), botao("Desfazer", () => {
+        const antes = estado.resultado;
+        estado.edicoes = estado.edicoes.filter(x => x.id !== e.id);
+        redesenha("Mudança desfeita.", antes);
+      }, `Desfazer: ${texto}`)));
+    }
+    $("mudancas").hidden = !itens.length;
+    $("t-mudancas").textContent = `O que você mudou (${itens.length})`;
+    $("lista-mudancas").replaceChildren(...itens);
+    $("baixar-corrigida").disabled = !mudancas.length;
+  }
+  const resume = l => (l.length > 12 ? `${l.slice(0, 12).join(", ")} e mais ${l.length - 12}` : l.join(", "));
+
+  let edicao = null; // { itens, qual, conta } enquanto o diálogo está aberto
+
+  function abreEdicao(p, itens, sugestao) {
+    const qual = p.tipo.startsWith("credito") ? "credito" : "debito", um = itens.length === 1, i = itens[0];
+    const nomeQual = qual === "credito" ? "conta crédito" : "conta débito";
+    edicao = { itens, qual, conta: sugestao ? sugestao.conta : "", marcadas: new Set(um ? [i.linha] : sugestao ? sugestao.linhas : []) };
+    $("edicao-titulo").textContent = um ? `Corrigir a linha ${i.linha}` : `Trocar a ${nomeQual}`;
+    $("edicao-lancamento").textContent = um
+      ? `${i.data}, ${i.fornecedor || "sem fornecedor"}, R$ ${i.valor}. Conta atual: ${i.conta ? `${i.conta} ${i.contaNome}` : "vazia"}.` : p.titulo;
+    $("rotulo-busca").textContent = um ? `Nova ${nomeQual} (deixe em branco para não mudar)` : `Nova ${nomeQual}`;
+    $("busca-conta").value = edicao.conta;
+    $("campo-historico").hidden = !um;
+    $("novo-historico").value = um ? i.historico : "";
+    $("motivo").value = "";
+    $("edicao-lista").hidden = um;
+    $("edicao-linhas").replaceChildren(...(um ? [] : itens.map(x => {
+      const c = el("input", { type: "checkbox", value: x.linha, checked: edicao.marcadas.has(x.linha) });
+      c.addEventListener("change", () => { edicao.marcadas[c.checked ? "add" : "delete"](x.linha); situacaoEdicao(); });
+      return el("label", {}, c, el("span", {}, `Linha ${x.linha}: ${x.data}, ${x.fornecedor || "sem fornecedor"}, R$ ${x.valor}`,
+        el("small", { textContent: `Conta ${x.conta ? `${x.conta} ${x.contaNome}` : "vazia"}. ${x.historico || "Sem histórico"}` })));
+    })));
+    desenhaBusca();
+    $("edicao").showModal();
+    $(p.tipo === "historico-vazio" ? "novo-historico" : "busca-conta").focus();
+  }
+
+  function desenhaBusca() {
+    const termo = $("busca-conta").value;
+    const { achadas, total } = R.buscaContas(estado.contas, termo, 30);
+    $("contas-achadas").replaceChildren(...achadas.map(c => {
+      const r = el("input", { type: "radio", name: "conta-nova", value: c.codigo, checked: c.codigo === edicao.conta });
+      r.addEventListener("change", () => { edicao.conta = c.codigo; situacaoEdicao(); });
+      return el("label", {}, r, el("span", {}, `${c.codigo} ${c.nome}`,
+        el("small", { textContent: c.classificacao + (c.grupo ? `, em ${c.grupo}` : "") })));
+    }));
+    $("busca-situacao").textContent = !termo.trim() ? ""
+      : !total ? "Nenhuma conta que recebe lançamento com esse código ou nome."
+      : total > achadas.length ? `Mostrando ${achadas.length} de ${total} contas. Escreva mais para achar a certa.` : `${R.plural(total, "conta encontrada", "contas encontradas")}. Escolha uma.`;
+    situacaoEdicao();
+  }
+  $("busca-conta").addEventListener("input", () => { edicao.conta = ""; desenhaBusca(); });
+  $("novo-historico").addEventListener("input", situacaoEdicao);
+  $("marca-todos").addEventListener("change", ev => {
+    edicao.marcadas = new Set(ev.target.checked ? edicao.itens.map(i => i.linha) : []);
+    for (const c of $("edicao-linhas").querySelectorAll("input")) c.checked = ev.target.checked;
+    situacaoEdicao();
+  });
+
+  /** O que o botão vai fazer de verdade: só linhas marcadas cujo dado muda. */
+  function mudancasPedidas() {
+    const um = edicao.itens.length === 1, campos = {}, h = $("novo-historico").value.trim();
+    let itens = edicao.itens.filter(i => edicao.marcadas.has(i.linha));
+    if (edicao.conta && (!um || itens[0].conta !== edicao.conta)) campos[edicao.qual] = edicao.conta;
+    if (um && h && h !== itens[0].historico) campos.historico = h;
+    if (!um) itens = itens.filter(i => i.conta !== edicao.conta);
+    return { campos, linhas: itens.map(i => i.linha) };
+  }
+
+  function situacaoEdicao() {
+    const { campos, linhas } = mudancasPedidas(), um = edicao.itens.length === 1;
+    $("marca-todos").checked = edicao.marcadas.size === edicao.itens.length;
+    $("marca-todos").indeterminate = edicao.marcadas.size > 0 && edicao.marcadas.size < edicao.itens.length;
+    $("edicao-aplicar").textContent = um ? "Aplicar correção"
+      : campos[edicao.qual] && linhas.length ? `Usar a conta ${edicao.conta} em ${R.plural(linhas.length, "lançamento", "lançamentos")}` : "Trocar conta";
+    $("erro-edicao").textContent = "";
+  }
+
+  $("form-edicao").addEventListener("submit", ev => {
+    ev.preventDefault();
+    const { campos, linhas } = mudancasPedidas(), um = edicao.itens.length === 1;
+    const erro = $("busca-conta").value.trim() && !edicao.conta ? "Escolha uma conta da lista ou apague a busca."
+      : um && !$("novo-historico").value.trim() && edicao.itens[0].historico ? "O histórico não pode ficar vazio."
+      : !um && !edicao.conta ? "Escolha a conta nova."
+      : !um && !edicao.marcadas.size ? "Marque pelo menos um lançamento."
+      : !Object.keys(campos).length || !linhas.length ? (um ? "Nada mudou. Escolha outra conta ou mude o histórico." : "Os lançamentos marcados já usam essa conta.") : "";
+    if (erro) { $("erro-edicao").textContent = erro; return; }
+    const motivo = $("motivo").value.trim();
+    $("edicao").close();
+    muda({ linhas, campos, motivo }, um ? `Linha ${linhas[0]} corrigida.` : `Conta trocada em ${R.plural(linhas.length, "lançamento", "lançamentos")}.`);
+  });
+  $("edicao-cancelar").addEventListener("click", () => $("edicao").close());
+
+  $("baixar-corrigida").addEventListener("click", () => {
+    try {
+      const bytes = estado.exemplo ? window.Exemplo.bytes(window.XLSX) : estado.bytes;
+      const p = R.planilhaCorrigida(bytes, estado.arquivo, estado.abas, estado.aba, estado.mapa, estado.resultado.mudancas, window.XLSX);
+      baixa(`${semExtensao(estado.arquivo)}-corrigida.${p.extensao}`, p.bytes, "application/octet-stream");
+      recado("");
+    } catch (e) {
+      recado(e.name === "Error" ? e.message : "Não foi possível gerar a planilha corrigida. Baixe a lista de mudanças e corrija no Excel.", "erro");
+    }
+  });
+  $("baixar-mudancas").addEventListener("click", () =>
+    baixa(`${prefixo}-mudancas-${semExtensao(estado.arquivo)}.csv`, R.mudancasCsv(estado.resultado, estado.nomeEmpresa, estado.arquivo, new Date().toLocaleDateString("pt-BR")), "text/csv;charset=utf-8"));
+
+  const confirmaDescarte = () => confirma("Descartar tudo o que você mudou nesta planilha? O que você já baixou continua no computador.", "Descartar tudo");
+  $("descartar").addEventListener("click", async () => {
+    if (!(await confirmaDescarte())) return;
+    const antes = estado.resultado;
+    estado.edicoes = [];
+    redesenha("Mudanças descartadas.", antes);
+  });
 
   const semExtensao = nome => nome.replace(/\.[^.]+$/, "");
   const prefixo = R.normal(document.title).replace(/ /g, "-"); // "lancou-certo"
   $("baixar").addEventListener("click", () =>
     baixa(`${prefixo}-relatorio-${semExtensao(estado.arquivo)}.csv`, R.relatorioCsv(estado.resultado, estado.nomeEmpresa, estado.arquivo), "text/csv;charset=utf-8"));
   $("imprimir").addEventListener("click", () => window.print());
-  $("outra").addEventListener("click", () => {
+  $("outra").addEventListener("click", async () => {
     if (estado.exemplo) saiDoExemplo();
+    else if (estado.edicoes.length) {
+      if (!(await confirmaDescarte())) return;
+      limpaResultado();
+    }
     const temPlano = Boolean(empresaAtiva());
     $(temPlano ? "passo-planilha" : "passo-plano").scrollIntoView({ block: "start" });
     $(temPlano ? "arquivo-planilha" : "arquivo-plano").focus({ preventScroll: true });
@@ -560,7 +753,7 @@
   document.addEventListener("drop", ev => {
     ev.preventDefault();
     const arquivo = ev.dataTransfer && ev.dataTransfer.files[0];
-    if (!(ev.target instanceof Element)) return;
+    if (!(ev.target instanceof Element) || ev.target.closest("[inert]") || (estado.edicoes.length && !estado.exemplo)) return;
     if (ev.target.closest("#passo-plano")) soltaPlano(arquivo);
     else if (ev.target.closest("#passo-planilha") && !$("arquivo-planilha").disabled) soltaPlanilha(arquivo);
   });

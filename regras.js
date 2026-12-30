@@ -117,9 +117,13 @@
     }
   }
 
-  function leCsv(conteudo) {
+  function separadorCsv(conteudo) {
     const conta = c => conteudo.split(c).length - 1;
-    const sep = conta("\t") > Math.max(conta(";"), conta(",")) ? "\t" : conta(";") >= conta(",") ? ";" : ",";
+    return conta("\t") > Math.max(conta(";"), conta(",")) ? "\t" : conta(";") >= conta(",") ? ";" : ",";
+  }
+
+  function leCsv(conteudo) {
+    const sep = separadorCsv(conteudo);
     const linhas = [];
     let linha = [], celula = "", aspas = false, inicioAspas = 0, vazia = true;
     const fechaCelula = () => { linha.push(celula); celula = ""; vazia = true; };
@@ -162,7 +166,7 @@
       .map(([r, c]) => ({ n: r + 1, c: Array.from(c, x => (x === undefined ? "" : x)) })));
   }
 
-  /** Devolve [{ nome, linhas: [{ n: linha na planilha, c: [células] }] }], só abas com conteúdo. */
+  /** Devolve [{ nome, original, linhas: [{ n: linha na planilha, c: [células] }] }], só abas com conteúdo. */
   function leArquivo(bytes, nomeArquivo, XLSX) {
     const tipo = (/\.([^.]+)$/.exec(nomeArquivo) || ["", ""])[1].toLowerCase();
     if (!["xls", "xlsx", "xlsm", "csv"].includes(tipo)) {
@@ -184,10 +188,11 @@
       const base1904 = Boolean(info.WBProps && info.WBProps.date1904);
       abas = livro.SheetNames.map((nome, i) => ({
         nome: nome + (info.Sheets && info.Sheets[i] && info.Sheets[i].Hidden ? " (oculta)" : ""),
+        original: nome,
         linhas: abaDoExcel(livro.Sheets[nome] || {}, base1904, XLSX)
       }));
     } else if (tipo === "csv") {
-      abas = [{ nome: "CSV", linhas: semVazias(leCsv(decodifica(bytes)).map((c, i) => ({ n: i + 1, c }))) }];
+      abas = [{ nome: "CSV", original: "CSV", linhas: semVazias(leCsv(decodifica(bytes)).map((c, i) => ({ n: i + 1, c }))) }];
     } else {
       // Muitos sistemas exportam página da web com nome .xls; datas e valores seriam lidos errado
       throw new Error("Este arquivo tem nome de Excel, mas o conteúdo não é de Excel. Abra no Excel, use Salvar como .xlsx e tente de novo.");
@@ -413,10 +418,7 @@
     TIPOS[k + "-totalizadora"] = [`Conta ${n} é totalizadora`, "Conta totalizadora só soma outras e não recebe lançamento. Escolha a conta de detalhe dentro dela."];
   }
 
-  /**
-   * linhas: [{ n, c }] só com dados (sem cabeçalho). mapa: campo -> índice da coluna. contas: lista do plano.
-   */
-  function confere(linhas, mapa, contas) {
+  function indicePlano(contas) {
     const plano = new Map(contas.map(c => [c.codigo, c]));
     const semZeros = new Map(); // código sem zeros à esquerda -> códigos do plano
     for (const c of plano.keys()) {
@@ -429,10 +431,18 @@
       const iguais = semZeros.get(conta.replace(/^0+(?=\d)/, "")) || [];
       return iguais.length === 1 ? iguais[0] : conta;
     };
+    const nomeConta = c => (plano.has(c) ? plano.get(c).nome : c && !erroExcel(c) ? "não existe no plano" : "");
+    return { plano, achaConta, nomeConta };
+  }
+
+  /**
+   * linhas: [{ n, c }] só com dados (sem cabeçalho). mapa: campo -> índice da coluna. contas: lista do plano.
+   */
+  function confere(linhas, mapa, contas) {
+    const { plano, achaConta, nomeConta } = indicePlano(contas);
     const tem = campo => mapa[campo] >= 0;
     const problemas = [], porTipo = new Map(), registros = [];
     let soltas = 0;
-    const nomeConta = c => (plano.has(c) ? plano.get(c).nome : c && !erroExcel(c) ? "não existe no plano" : "");
     const item = (r, qual, detalhe) => {
       const conta = qual === "credito" ? r.credito : r.debito;
       return { linha: r.linha, numero: r.numero, data: r.data ? texto(r.data) : r.dataTexto, fornecedor: r.fornecedor,
@@ -508,8 +518,8 @@
     }
 
     // Avisos que falam de um conjunto de lançamentos contam como um só
-    const avisaGrupo = (tipo, titulo, explica, fazer, itens) =>
-      problemas.push({ nivel: "aviso", tipo, titulo, explica, fazer, itens, quantidade: 1 });
+    const avisaGrupo = (tipo, titulo, explica, fazer, itens, sugestao) =>
+      problemas.push({ nivel: "aviso", tipo, titulo, explica, fazer, itens, quantidade: 1, sugestao: sugestao || null });
 
     const meses = [...agrupa(legiveis, r => `${dois(r.data.mes)}/${r.data.ano}`)];
     if (meses.length > 1) {
@@ -542,12 +552,15 @@
       const fora = rs.filter(r => !naSequencia.has(r));
       const contasDe = l => [...new Set(l.map(r => r.debito))];
       const primeiras = [...new Set(sequencias.map(s => s[0].debito))].map(c => `${c} (${nomeConta(c)})`);
+      const inicio = new Set(sequencias.map(s => s[0].debito)).size === 1 ? sequencias[0][0].debito : "";
+      const sugestao = plano.has(inicio) && !plano.get(inicio).totalizadora
+        ? { conta: inicio, linhas: rs.filter(r => naSequencia.has(r) && r.debito !== inicio).map(r => r.linha) } : null;
       avisaGrupo("sequencia", `Contas em sequência suspeita: "${titulo}"`,
         sequencias.map(s => { const cs = contasDe(s); return `A conta débito vai de ${cs[0]} a ${cs[cs.length - 1]}, de 1 em 1, com o mesmo histórico, em ${s.length} lançamentos.`; }).join(" ") +
           " Isso costuma acontecer quando a célula é arrastada no Excel e o número aumenta sozinho." +
           (fora.length ? ` O mesmo histórico também está em: ${contasDe(fora).map(c => (c ? `${c} (${nomeConta(c)})` : "sem conta")).join(", ")}.` : ""),
         `A conta provável é a primeira: ${primeiras.join(" ou ")}. Confirme com quem preencheu antes de corrigir; nada foi alterado.`,
-        rs.map(r => item(r, null, naSequencia.has(r) ? "" : "Fora da sequência")));
+        rs.map(r => item(r, null, naSequencia.has(r) ? "" : "Fora da sequência")), sugestao);
       const g = porTipo.get("debito-inexistente");
       if (g) {
         const ls = new Set([...naSequencia].map(r => r.linha));
@@ -600,7 +613,150 @@
 
   const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 
+  // ---------- Correções feitas pela pessoa ----------
+
+  /*
+   * Uma correção é { id, linhas: [n], campos: { debito, credito, historico }, motivo } ou, para um aviso
+   * marcado como certo, { id, certo: chaveAviso(p) }. As linhas lidas nunca mudam: a cada conferência as
+   * correções são refeitas em ordem sobre uma cópia, então desfazer é só tirar a correção da lista.
+   */
+  const EDITAVEIS = ["debito", "credito", "historico"];
+
+  /** Se algum lançamento ou conta do aviso mudar, a chave muda e o aviso volta para a lista. */
+  const chaveAviso = p => JSON.stringify([p.tipo, p.titulo, p.itens.map(i => [i.linha, i.conta, i.historico])]);
+
+  function aplica(linhas, mapa, edicoes) {
+    const novas = linhas.map(l => ({ n: l.n, c: [...l.c] }));
+    const porLinha = new Map(novas.map(l => [l.n, l]));
+    const mudancas = [];
+    for (const e of edicoes) {
+      if (!e.campos) continue;
+      for (const n of e.linhas) {
+        const l = porLinha.get(n);
+        if (!l) continue;
+        for (const campo of EDITAVEIS) {
+          const i = mapa[campo], depois = e.campos[campo];
+          if (depois === undefined || !(i >= 0)) continue;
+          const antes = inteiro(l.c[i]);
+          if (antes === depois) continue;
+          while (l.c.length < i) l.c.push("");
+          l.c[i] = depois;
+          mudancas.push({ id: e.id, linha: n, campo, antes, depois, motivo: e.motivo || "" });
+        }
+      }
+    }
+    return { linhas: novas, mudancas };
+  }
+
+  /** Confere já com as correções. Devolve também o que mudou, os avisos aceitos e as correções que ainda valem. */
+  function confereCorrigida(linhas, mapa, contas, edicoes) {
+    const feito = aplica(linhas, mapa, edicoes);
+    const res = confere(feito.linhas, mapa, contas);
+    const certos = new Map(edicoes.filter(e => e.certo).map(e => [e.certo, e.id]));
+    const ficam = [];
+    res.aceitos = [];
+    for (const p of res.problemas) {
+      const id = p.nivel === "aviso" ? certos.get(chaveAviso(p)) : undefined;
+      if (id === undefined) ficam.push(p);
+      else { res.aceitos.push({ id, problema: p }); res.avisos -= p.quantidade; }
+    }
+    res.problemas = ficam;
+    const { achaConta, nomeConta } = indicePlano(contas), porLinha = new Map(res.registros.map(r => [r.linha, r]));
+    res.mudancas = feito.mudancas.map(m => {
+      const r = porLinha.get(m.linha), nome = c => (m.campo === "historico" ? "" : nomeConta(achaConta(c)));
+      return { ...m, antesNome: nome(m.antes), depoisNome: nome(m.depois), numero: r ? r.numero : "", fornecedor: r ? r.fornecedor : "",
+        data: !r ? "" : r.data ? texto(r.data) : r.dataTexto, valor: !r ? "" : r.centavos === null ? r.valorTexto : formataReais(r.centavos) };
+    });
+    const valem = new Set([...res.mudancas.map(m => m.id), ...res.aceitos.map(a => a.id)]);
+    res.edicoes = edicoes.filter(e => valem.has(e.id));
+    return res;
+  }
+
+  /** Contas que recebem lançamento, por código, classificação ou palavras do nome. */
+  function buscaContas(contas, termo, limite) {
+    const palavras = normal(termo).split(" ").filter(Boolean), numero = termo.trim();
+    if (!palavras.length) return { achadas: [], total: 0 };
+    const grupos = new Map(contas.map(c => [c.classificacao, c.nome]));
+    const nota = c => {
+      if (/^[\d.]+$/.test(numero)) {
+        return c.codigo === numero ? 0 : c.codigo.startsWith(numero) ? 1 : c.classificacao.startsWith(numero) ? 2 : -1;
+      }
+      const nome = normal(c.nome);
+      if (!palavras.every(p => nome.includes(p))) return -1;
+      return nome.startsWith(palavras[0]) ? 0 : 1;
+    };
+    const achadas = contas.filter(c => !c.totalizadora).map(c => ({ c, n: nota(c) })).filter(x => x.n >= 0).sort((a, b) => a.n - b.n);
+    return {
+      total: achadas.length,
+      achadas: achadas.slice(0, limite).map(({ c }) => ({ ...c, grupo: grupos.get(c.classificacao.replace(/\.[^.]*$/, "")) || "" }))
+    };
+  }
+
+  /**
+   * Arquivo novo com as correções. Relê o que gerou e só devolve se tudo, fora as correções, continuar igual.
+   * aba: índice em abas. Devolve { bytes, extensao }.
+   */
+  function planilhaCorrigida(bytes, nomeArquivo, abas, aba, mapa, mudancas, XLSX) {
+    const finais = new Map(mudancas.map(m => [`${m.linha} ${m.campo}`, m])); // vale a última de cada célula
+    const csv = abas[aba].original === "CSV" && /\.csv$/i.test(nomeArquivo) && !(bytes[0] === 0x50 && bytes[1] === 0x4b) && bytes[0] !== 0xd0;
+    let saida;
+    if (csv) {
+      const conteudo = decodifica(bytes), sep = separadorCsv(conteudo), linhas = leCsv(conteudo);
+      for (const m of finais.values()) {
+        const l = linhas[m.linha - 1];
+        while (l.length < mapa[m.campo]) l.push("");
+        l[mapa[m.campo]] = m.depois;
+      }
+      // Sem a proteção de celulaCsv: aqui o conteúdo tem de sair igual ao que entrou, inclusive "-10,00"
+      const celula = v => (v.includes(sep) || /["\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+      saida = new TextEncoder().encode("\ufeff" + linhas.map(l => l.map(celula).join(sep)).join("\r\n") + "\r\n");
+    } else {
+      const livro = XLSX.read(bytes, { type: "array", cellNF: true, cellStyles: true, cellDates: false, cellHTML: false, cellFormula: true });
+      const folha = livro.Sheets[abas[aba].original];
+      const area = XLSX.utils.decode_range(folha["!ref"]);
+      for (const m of finais.values()) {
+        const c = mapa[m.campo], endereco = XLSX.utils.encode_cell({ r: m.linha - 1, c }), antes = folha[endereco];
+        const temNumero = antes && antes.t === "n" ||
+          (!m.antes || erroExcel(m.antes)) && abas[aba].linhas.some(l => typeof l.c[c] === "number");
+        // Código com zero à esquerda continua texto; os outros seguem o tipo que a coluna já usa
+        folha[endereco] = m.campo !== "historico" && temNumero && /^[1-9]\d{0,14}$/.test(m.depois)
+          ? { t: "n", v: Number(m.depois) } : { t: "s", v: m.depois };
+        area.e.c = Math.max(area.e.c, c);
+      }
+      folha["!ref"] = XLSX.utils.encode_range(area);
+      saida = new Uint8Array(XLSX.write(livro, { type: "array", bookType: "xlsx", compression: true }));
+    }
+    const extensao = csv ? "csv" : "xlsx";
+    const relida = leArquivo(saida, "x." + extensao, XLSX);
+    const valor = v => (erroExcel(v) ? "#ERRO!" : texto(v));
+    const igual = (a, b) => a.length === b.length && a.every((l, k) => l.n === b[k].n &&
+      Array.from({ length: Math.max(l.c.length, b[k].c.length) }).every((_, i) => valor(l.c[i]) === valor(b[k].c[i])));
+    const esperada = abas[aba].linhas.map(l => ({ n: l.n, c: [...l.c] }));
+    for (const m of finais.values()) {
+      const l = esperada.find(x => x.n === m.linha);
+      while (l.c.length < mapa[m.campo]) l.c.push("");
+      l.c[mapa[m.campo]] = m.depois;
+    }
+    if (relida.length !== abas.length || !relida.every((a, i) => igual(a.linhas, i === aba ? esperada : abas[i].linhas))) {
+      throw new Error("Não foi possível gerar a planilha corrigida sem mudar outros dados. Baixe a lista de mudanças e corrija no Excel.");
+    }
+    return { bytes: saida, extensao };
+  }
+
   // ---------- Saídas ----------
+
+  function mudancasCsv(res, empresa, arquivo, dia) {
+    const linhas = [["Linha da planilha", "Número", "Data", "Fornecedor", "Valor", "O que mudou", "Antes", "Nome da conta antes", "Depois", "Nome da conta depois", "Motivo"]];
+    linhas.push(["", "", "", "", "", `Empresa: ${empresa}. Planilha: ${arquivo}. Lista gerada em ${dia}.`, "", "", "", "", ""]);
+    const nomes = { debito: "Conta débito", credito: "Conta crédito", historico: "Histórico" };
+    for (const m of res.mudancas) {
+      linhas.push([m.linha, m.numero, m.data, m.fornecedor, m.valor, nomes[m.campo], m.antes, m.antesNome, m.depois, m.depoisNome, m.motivo]);
+    }
+    for (const { problema: p } of res.aceitos) {
+      for (const i of p.itens) linhas.push([i.linha, i.numero, i.data, i.fornecedor, i.valor, `Nada. Aviso marcado como certo: ${p.titulo}`, i.conta, i.contaNome, "", "", ""]);
+    }
+    return "\ufeff" + linhas.map(l => l.map(celulaCsv).join(";")).join("\r\n") + "\r\n";
+  }
 
   function celulaCsv(v) {
     let s = String(v === null || v === undefined ? "" : v);
@@ -614,6 +770,8 @@
     resumo(`Empresa: ${empresa}. Planilha: ${arquivo}.`);
     resumo(`Lançamentos: ${res.quantidade}. Total: R$ ${formataReais(res.total)}. Erros: ${res.erros}. Avisos: ${res.avisos}.`);
     if (res.foraDoTotal) resumo(`Total incompleto: ${plural(res.foraDoTotal, "linha ficou", "linhas ficaram")} de fora por data ou valor ilegível.`);
+    if (res.mudancas && res.mudancas.length) resumo(`Conferida já com ${plural(res.mudancas.length, "correção feita", "correções feitas")} na página. Veja a lista de mudanças.`);
+    if (res.aceitos && res.aceitos.length) resumo(`${plural(res.aceitos.length, "aviso marcado", "avisos marcados")} como certo por quem conferiu: ${res.aceitos.map(a => a.problema.titulo).join("; ")}.`);
     res.ressalvas.forEach(resumo);
     for (const p of res.problemas) {
       const tipo = p.nivel === "erro" ? "Erro" : "Aviso";
@@ -679,6 +837,7 @@
   return {
     CAMPOS, MODELO_DA_CASA, texto, inteiro, normal, dataDoExcel, leData, leValor, formataReais, decodifica, leCsv, leArquivo,
     lePlano, achaCabecalho, sugereColunas, assinatura, letraColuna, validaMapa, limpa, confere, plural,
-    celulaCsv, relatorioCsv, geraTxt, validaEmpresas, aproveitaEmpresas, naoConferidos, SEM_TOTALIZADORAS, compacta, expande
+    celulaCsv, relatorioCsv, geraTxt, validaEmpresas, aproveitaEmpresas, naoConferidos, SEM_TOTALIZADORAS, compacta, expande,
+    chaveAviso, confereCorrigida, buscaContas, planilhaCorrigida, mudancasCsv
   };
 });

@@ -9,12 +9,17 @@
 <!-- Único lugar do nome do produto. O cabeçalho e o nome do relatório copiam daqui. -->
 <meta name="robots" content="noindex">
 <title>Lançou Certo</title>
-<link rel="icon" href="data:,">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='7' fill='%231f5a48'/%3E%3Cpath d='M9 12h22M9 20h9M9 28h5' stroke='%23fff' stroke-width='3' stroke-linecap='round' fill='none'/%3E%3Cpath d='M18 27l5 5 10-12' stroke='%23fff' stroke-width='4' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="estilo.css">
 </head>
 <body>
 <header class="topo">
   <div class="largura">
+    <svg class="marca" viewBox="0 0 40 40" width="40" height="40" aria-hidden="true" focusable="false">
+      <rect class="marca-fundo" width="40" height="40" rx="7"/>
+      <path class="marca-linhas" d="M9 12h22M9 20h9M9 28h5"/>
+      <path class="marca-certo" d="M18 27l5 5 10-12"/>
+    </svg>
     <h1><span id="nome-produto"></span> <span class="modulo">Conferência de pagamentos</span></h1>
     <p>Ache erros de conta, data e valor na planilha do mês antes de importar na contabilidade. <strong>A planilha não sai do seu computador.</strong></p>
   </div>
@@ -92,7 +97,7 @@
       </div>
       <form id="colunas" hidden>
         <p id="planilha-lida"></p>
-        <div class="grade">
+        <div class="grade grade-larga">
           <div class="campo" id="campo-aba"><label for="aba">Aba da planilha</label><select id="aba"></select></div>
           <div class="campo"><label for="cabecalho">Linha dos títulos</label><select id="cabecalho"></select></div>
         </div>
@@ -115,7 +120,22 @@
     </div>
   </section>
 
-  <section id="passo-resultado" class="passo" aria-labelledby="t-resultado" hidden>
+  <div id="conferencia" hidden>
+  <div id="situacao" class="nota">
+    <div class="faixa">
+      <p id="situacao-texto"></p>
+      <div class="acoes">
+        <button type="button" id="proximo" class="botao"></button>
+        <button type="button" id="ir-txt" class="botao">Ir para o TXT</button>
+      </div>
+    </div>
+    <div class="faixa" id="ultima" hidden>
+      <p id="ultima-texto" role="status"></p>
+      <button type="button" id="desfaz-ultima" class="botao">Desfazer</button>
+    </div>
+  </div>
+
+  <section id="passo-resultado" class="passo" aria-labelledby="t-resultado">
     <h2 id="t-resultado" tabindex="-1"><span class="numero" aria-hidden="true">3</span>Resultado</h2>
     <div class="conteudo">
       <p id="contexto" class="apoio"></p>
@@ -140,7 +160,7 @@
       <div class="barra">
         <fieldset class="filtro" id="filtro"><legend>Mostrar</legend></fieldset>
         <div class="acoes">
-          <button type="button" id="baixar" class="botao principal">Baixar relatório</button>
+          <button type="button" id="baixar" class="botao">Baixar relatório</button>
           <button type="button" id="imprimir" class="botao">Imprimir</button>
           <button type="button" id="outra" class="botao">Conferir outra planilha</button>
         </div>
@@ -149,7 +169,7 @@
     </div>
   </section>
 
-  <section id="passo-extrato" class="passo" aria-labelledby="t-extrato" hidden>
+  <section id="passo-extrato" class="passo" aria-labelledby="t-extrato">
     <h2 id="t-extrato"><span class="numero" aria-hidden="true">4</span>Comparar com o extrato (opcional)</h2>
     <div class="conteudo">
       <p>Veja se cada pagamento saiu mesmo do banco e se falta lançar alguma saída. No site do banco, exporte o extrato da conta em <strong>OFX</strong>, de preferência do mês inteiro.</p>
@@ -161,7 +181,7 @@
       <p class="apoio">O extrato não sai do computador e não fica salvo. Ao recarregar a página, escolha de novo.</p>
       <div id="extrato-lido" hidden>
         <p id="info-extrato"></p>
-        <div class="grade">
+        <div class="grade grade-larga">
           <div class="campo" id="campo-conta-ofx"><label for="conta-ofx">Conta do extrato</label><select id="conta-ofx"></select></div>
           <div class="campo" id="campo-conta-banco"><label for="conta-banco">Conta crédito deste banco na planilha</label><select id="conta-banco"></select></div>
         </div>
@@ -179,12 +199,13 @@
     </div>
   </section>
 
-  <section id="passo-txt" class="passo" aria-labelledby="t-txt" hidden>
-    <h2 id="t-txt"><span class="numero" aria-hidden="true">5</span>Arquivo TXT para importar</h2>
+  <section id="passo-txt" class="passo" aria-labelledby="t-txt">
+    <h2 id="t-txt" tabindex="-1"><span class="numero" aria-hidden="true">5</span>Arquivo TXT para importar</h2>
     <div class="conteudo">
       <div id="txt-situacao" role="status"></div>
       <p class="nota nota-aviso"><strong>Formato em teste.</strong> A importação ainda não foi confirmada em nenhum sistema contábil. Antes de usar, peça para a contabilidade importar uma amostra em uma empresa de teste.</p>
       <div class="acoes"><button type="button" id="baixar-txt" class="botao principal">Baixar TXT</button></div>
+      <div id="txt-baixado" class="nota" role="status" hidden></div>
       <div id="bloco-lembrar" class="painel">
         <h3>Lembrar para o próximo mês</h3>
         <p id="texto-lembrar" role="status"></p>
@@ -192,6 +213,7 @@
       </div>
     </div>
   </section>
+  </div>
 </main>
 
 <footer class="rodape">

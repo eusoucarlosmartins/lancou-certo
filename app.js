@@ -11,7 +11,7 @@
     empresas: [], ativa: "", exemplo: false, planoLido: null,
     arquivo: "", abas: null, aba: 0, cabecalho: -1, mapa: {}, lembrado: false, resultado: null, nomeEmpresa: "", filtro: "tudo",
     bytes: null, contas: [], edicoes: [], mes: "", idTrabalho: "", salvo: true, gravado: "[]", memoria: new Map(),
-    extrato: null, comparacao: null // o extrato só existe na memória da página: nunca é gravado
+    extrato: null, comparacao: null, txtBaixado: null // o extrato só existe na memória da página: nunca é gravado
   };
   let soMemoria = false; // o que está na tela é mais novo que o salvo
   let naoGrava = false;  // gravar apagaria dados danificados sem cópia
@@ -264,6 +264,8 @@
     desenhaResultado();
     $("feito").textContent = "Esta planilha foi mudada em outra aba da página. Mostramos aqui a versão mais nova; confira antes de continuar.";
     $("feito").hidden = false;
+    $("ultima").hidden = true;
+    medeSituacao();
     $("feito").scrollIntoView({ block: "nearest" });
     return true;
   }
@@ -348,8 +350,10 @@
   function limpaResultado() {
     estado.resultado = null;
     estado.edicoes = [];
+    $("problemas").replaceChildren();
     travaPassos();
-    $("passo-resultado").hidden = $("passo-extrato").hidden = $("passo-txt").hidden = true;
+    $("conferencia").hidden = true;
+    medeSituacao();
   }
 
   async function lendo(passo, arquivo, trabalho) {
@@ -417,6 +421,7 @@
 
   /** O resultado depende do plano: trocar de empresa sempre pede nova conferência. */
   function trocouEmpresa() {
+    estado.txtBaixado = null;
     estado.extrato = null;
     limpaResultado();
     desenhaPassos();
@@ -602,12 +607,13 @@
 
   /** Planilha corrigida: mesma aba e mesmas colunas de antes, confere direto. */
   function planilhaCorrigida(bytes, nome) {
-    const abaAntes = estado.abas[estado.aba].nome, { mes, edicoes, mapa, cabecalho, idTrabalho, extrato } = estado;
-    const antigas = estado.abas[estado.aba].linhas.slice(cabecalho + 1);
+    const abaAntes = estado.abas[estado.aba].nome, { mes, edicoes, mapa, cabecalho, idTrabalho, extrato, txtBaixado } = estado;
+    const antigas = estado.abas[estado.aba].linhas.slice(cabecalho + 1), baixadoDesta = txtBaixado && deQual(txtBaixado) === "desta";
     planilhaLida(bytes, nome);
     estado.extrato = extrato; // é a mesma planilha, corrigida
     const i = estado.abas.findIndex(a => a.nome === abaAntes);
     if (i >= 0 && i !== estado.aba) abreAba(i);
+    if (baixadoDesta) Object.assign(txtBaixado, { arquivo: nome, aba: estado.abas[estado.aba].nome }); // a mesma conferência, em outro arquivo
     if (!estado.mes) { estado.mes = mes; desenhaMes(); }
     if (estado.lembrado && i >= 0 && estado.mes) {
       confereComAtiva({ ...R.levaEdicoes(edicoes, antigas, estado.abas[estado.aba].linhas.slice(estado.cabecalho + 1), mapa), de: idTrabalho });
@@ -668,7 +674,8 @@
     $("contexto").textContent = `${empresa}. Planilha ${estado.arquivo}` + (estado.abas.length > 1 ? `, aba ${nome}` : "") +
       (primeira ? `, a partir da linha ${primeira.n}` : "") + (estado.resultado.mes ? `. Fechamento de ${estado.resultado.mes}` : "") + `. Conferida em ${new Date().toLocaleDateString("pt-BR")}.` +
       (estado.memoria.size ? ` Comparamos ${R.plural(estado.resultado.reconhecidos, "lançamento", "lançamentos")} com os meses anteriores.` : "");
-    $("passo-resultado").hidden = $("passo-extrato").hidden = $("passo-txt").hidden = false;
+    $("conferencia").hidden = false;
+    $("ultima").hidden = true;
     desenhaResultado();
     $("t-resultado").focus({ preventScroll: true });
     $(estado.exemplo ? "faixa-exemplo" : "passo-resultado").scrollIntoView({ block: "start" });
@@ -720,11 +727,109 @@
     desenhaLembrar();
   }
 
+  // ---------- Faixa de situação: o que falta para o TXT, sempre à vista ----------
+
+  function desenhaSituacao(liberado) {
+    const { erros, avisos, faltaParaTxt } = estado.resultado, coluna = faltaParaTxt.length;
+    $("situacao").className = "nota" + (liberado ? avisos || perguntasDoTxt().length ? " nota-aviso" : "" : " nota-erro");
+    $("situacao-texto").replaceChildren(el("strong", { textContent: liberado ? "O TXT está liberado." : erros ? `Corrija ${R.plural(erros, "erro", "erros")} para liberar o TXT.` : "O TXT ainda não está liberado." }),
+      liberado ? (avisos ? ` Há ${R.plural(avisos, "aviso", "avisos")} para conferir.` : perguntasDoTxt().length ? " Há pontos para confirmar no passo 5." : " Isso não garante que as contas escolhidas sejam as certas.")
+        : `${coluna ? ` Falta ${erros ? "também " : ""}indicar ${coluna === 1 ? "uma coluna" : `${coluna} colunas`} no passo 2; o passo 5 diz ${coluna === 1 ? "qual" : "quais"}.` : ""}${avisos ? ` Há também ${R.plural(avisos, "aviso", "avisos")}.` : ""}`);
+    $("proximo").hidden = !erros && !avisos;
+    $("proximo").textContent = erros ? "Próximo erro" : "Próximo aviso";
+    $("ir-txt").hidden = erros > 0 && !coluna; // com coluna faltando, a lista está no passo 5
+    $("baixar-corrigida").classList.toggle("principal", !liberado); // o verde fica só no próximo passo
+    medeSituacao();
+  }
+
+  /** A faixa cobre o alto da tela; a rolagem precisa parar abaixo dela. */
+  function medeSituacao() {
+    const alto = $("conferencia").hidden || getComputedStyle($("situacao")).position !== "sticky" ? 0 : $("situacao").offsetHeight;
+    document.documentElement.style.setProperty("scroll-padding-top", `${alto ? alto + 16 : 0}px`);
+    return alto;
+  }
+  window.addEventListener("resize", medeSituacao);
+
+  const chaveProblema = p => `${p.tipo}|${p.titulo}`;
+  const artigos = () => [...$("problemas").querySelectorAll(".problema")];
+
+  function mostraProblema(artigo) {
+    const titulo = artigo.querySelector("h3");
+    titulo.focus({ preventScroll: true });
+    titulo.scrollIntoView({ block: "start" });
+    ultimoVisto = artigo;
+  }
+  function mostraTudo() {
+    if (estado.filtro === "tudo") return;
+    estado.filtro = "tudo";
+    $("filtro").querySelector("input[value=tudo]").checked = true;
+    desenhaProblemas();
+  }
+
+  let ultimoVisto = null; // último problema a que a página levou a pessoa
+  $("proximo").addEventListener("click", () => {
+    $("ultima").hidden = true;
+    const alto = medeSituacao(), nivel = estado.resultado.erros ? "erro" : "aviso";
+    if (estado.filtro !== nivel) mostraTudo();
+    const lista = artigos().filter(a => a.classList.contains(nivel)), i = lista.indexOf(ultimoVisto);
+    const r = i >= 0 ? ultimoVisto.getBoundingClientRect() : null;
+    // Se a pessoa rolou para outro lugar, vale onde ela está agora
+    const alvo = r && (!alto || (r.top < innerHeight && r.bottom > alto)) ? lista[i + 1] : lista.find(a => a.getBoundingClientRect().top > alto);
+    mostraProblema(alvo || lista[0]);
+  });
+  $("ir-txt").addEventListener("click", () => {
+    $("t-txt").focus({ preventScroll: true });
+    $("passo-txt").scrollIntoView({ block: "start" });
+  });
+
+  /**
+   * Onde a pessoa está na lista, para a página não sair do lugar depois de uma mudança.
+   * p: o problema em que ela clicou; linha: a linha corrigida; sai: o problema vai sumir da lista.
+   */
+  function guardaLugar(p, linha, sai) {
+    const lista = artigos(), alto = medeSituacao();
+    const i = p ? lista.findIndex(a => a.dataset.id === R.chaveAviso(p)) : lista.findIndex(a => a.getBoundingClientRect().bottom > alto);
+    if (i < 0) return null;
+    const trs = [...lista[i].querySelectorAll("tbody tr")];
+    const k = p ? trs.findIndex(t => t.dataset.linha === String(linha)) : trs.findIndex(t => t.getBoundingClientRect().bottom > alto);
+    const topoDe = e => e.getBoundingClientRect().top, titulo = topoDe(lista[i]);
+    // Sem botão clicado, a linha só serve de referência se o título já saiu da tela
+    const usaLinha = k >= 0 && (p || titulo < alto);
+    return { i, id: lista[i].dataset.id, chave: lista[i].dataset.chave, sai, topo: titulo, k: usaLinha ? k : -1, linha: usaLinha ? trs[k].dataset.linha : "", topoLinha: usaLinha ? topoDe(trs[k]) : 0 };
+  }
+
+  function voltaAoLugar(lugar) {
+    const lista = artigos(), alto = medeSituacao();
+    ultimoVisto = null;
+    // Títulos podem se repetir: vale o mesmo problema ou, se ele mudou, o de mesmo título mais perto
+    const parecidos = lista.filter(a => a.dataset.chave === lugar.chave).sort((a, b) => Math.abs(lista.indexOf(a) - lugar.i) - Math.abs(lista.indexOf(b) - lugar.i));
+    const mesmo = lugar.sai ? null : lista.find(a => a.dataset.id === lugar.id) || parecidos[0];
+    const artigo = mesmo || lista[Math.min(lugar.i, lista.length - 1)];
+    if (!artigo) {
+      $("problemas").scrollIntoView({ block: "center" });
+      $($("ir-txt").hidden ? "t-resultado" : "ir-txt").focus({ preventScroll: true });
+      return;
+    }
+    ultimoVisto = artigo;
+    const trs = [...artigo.querySelectorAll("tbody tr")];
+    const tr = mesmo && lugar.k >= 0 ? trs.find(t => t.dataset.linha === lugar.linha) || trs[Math.min(lugar.k, trs.length - 1)] : null;
+    const alvo = tr || artigo.querySelector("h3");
+    const topo = tr ? lugar.topoLinha : Math.min(Math.max(lugar.topo, alto + 16), innerHeight / 2);
+    window.scrollBy(0, alvo.getBoundingClientRect().top - topo);
+    ((tr && tr.querySelector("button")) || artigo.querySelector("h3")).focus({ preventScroll: true });
+    // Nada focado fica atrás da faixa nem fora da tela
+    const r = alvo.getBoundingClientRect();
+    if (r.top < alto + 8) alvo.scrollIntoView({ block: "start" });
+    else if (r.bottom > innerHeight) alvo.scrollIntoView({ block: "end" });
+  }
+
   function desenhaProblemas() {
     const r = estado.resultado;
     telaAntesDeImprimir = null;
     const lista = r.problemas.filter(p => estado.filtro === "tudo" || p.nivel === estado.filtro);
-    if (lista.length) { $("problemas").replaceChildren(...lista.map(p => desenhaProblema(p, POR_VEZ))); return; }
+    // Lista que a pessoa abriu com "Mostrar mais" continua aberta
+    const abertas = new Map(artigos().map(a => [a.dataset.chave, a.querySelectorAll("tbody tr").length]));
+    if (lista.length) { $("problemas").replaceChildren(...lista.map(p => desenhaProblema(p, Math.max(POR_VEZ, abertas.get(chaveProblema(p)) || 0)))); return; }
     const texto = !r.problemas.length && estado.edicoes.length ? "Nenhum problema restante, contando o que você mudou. Isso não garante que as contas escolhidas sejam as certas."
       : r.problemas.length ? (estado.filtro === "erro" ? "Nenhum erro nesta planilha." : "Nenhum aviso nesta planilha.")
       : r.ressalvas.length ? "Nenhum problema no que conferimos. " + r.ressalvas.join(" ") + " Isso também não garante que as contas escolhidas sejam as certas."
@@ -747,16 +852,17 @@
   function desenhaProblema(p, primeiras) {
     const comDetalhe = p.itens.some(i => i.detalhe), credito = p.tipo.startsWith("credito");
     const corpo = el("tbody"), troca = TROCA_CONTA.test(p.tipo), corrige = troca || MUDA_HISTORICO.includes(p.tipo);
-    const linha = i => el("tr", {},
+    const linha = i => el("tr", { "data-linha": i.linha },
       el("td", { class: "num", textContent: i.linha }), el("td", { textContent: i.numero || "sem número" }), el("td", { textContent: i.data }),
       el("td", { class: "texto", textContent: i.fornecedor || "sem fornecedor" }), el("td", { class: "num", textContent: i.valor }),
-      el("td", { class: "texto", textContent: i.conta ? `${i.conta} ${i.contaNome}` : "sem conta" }),
+      el("td", { class: "texto", "data-rotulo": credito ? "Conta crédito: " : "Conta débito: ", textContent: i.conta ? `${i.conta} ${i.contaNome}` : "sem conta" }),
       el("td", { class: "texto", textContent: i.historico || "sem histórico" }),
       comDetalhe ? el("td", { class: "texto", textContent: i.detalhe }) : null,
       corrige ? el("td", { class: "acao" }, botao("Corrigir", () => abreEdicao(p, [i]), `Corrigir linha ${i.linha}`)) : null);
     const mais = el("button", { type: "button", class: "botao" });
     const mostra = ate => {
       corpo.append(...p.itens.slice(corpo.children.length, ate).map(linha));
+      papeis(corpo);
       const faltam = p.itens.length - corpo.children.length;
       mais.hidden = !faltam;
       mais.textContent = `Mostrar mais ${Math.min(faltam, POR_VEZ)} de ${faltam}`;
@@ -769,16 +875,24 @@
       acoes.push(botao(`Usar a conta ${p.sugestao.conta} em ${R.plural(p.sugestao.linhas.length, "lançamento", "lançamentos")}`, () => abreEdicao(p, p.itens, p.sugestao)));
     } else if (troca && p.itens.length > 1) acoes.push(botao("Trocar a conta de vários", () => abreEdicao(p, p.itens)));
     if (p.nivel === "aviso") {
-      acoes.push(botao("Marcar como certo", () => muda({ certo: R.chaveAviso(p) }, "Aviso marcado como certo."), `Marcar como certo: ${p.titulo}`));
+      acoes.push(botao("Marcar como certo", () => muda({ certo: R.chaveAviso(p) }, "Aviso marcado como certo.", p), `Marcar como certo: ${p.titulo}`));
     }
-    return el("article", { class: "problema " + p.nivel },
+    return papeis(el("article", { class: "problema " + p.nivel, "data-chave": chaveProblema(p), "data-id": R.chaveAviso(p) },
       el("h3", { tabindex: "-1" }, el("span", { class: "selo", textContent: p.nivel === "erro" ? "Erro" : "Aviso" }), p.titulo + (p.quantidade > 1 ? ` (${p.quantidade})` : "")),
       p.explica ? el("p", { textContent: p.explica }) : null,
       el("p", {}, el("strong", { textContent: "O que fazer: " }), p.fazer),
       p.itens.length ? el("div", { class: "rolagem", role: "region", tabindex: "0", "aria-label": "Lançamentos: " + p.titulo },
         el("table", {}, el("thead", {}, el("tr", {}, ...titulos.map((t, k) => el("th", { scope: "col", class: k === 0 || k === 4 ? "num" : "", textContent: t })),
           corrige ? el("th", { scope: "col", class: "acao", textContent: "Corrigir" }) : null)), corpo)) : null,
-      mais, acoes.length ? el("div", { class: "acoes" }, ...acoes) : null);
+      mais, acoes.length ? el("div", { class: "acoes" }, ...acoes) : null));
+  }
+
+  /** No celular a tabela vira blocos, e o navegador deixaria de anunciá-la como tabela. */
+  function papeis(raiz) {
+    for (const [tag, papel] of [["table", "table"], ["thead, tbody", "rowgroup"], ["tr", "row"], ["th", "columnheader"], ["td", "cell"]]) {
+      for (const e of raiz.querySelectorAll(tag)) e.setAttribute("role", papel);
+    }
+    return raiz;
   }
 
   // ---------- Correções ----------
@@ -802,24 +916,37 @@
   }
   window.addEventListener("beforeunload", ev => { if (naoSalvo()) ev.preventDefault(); });
 
-  function redesenha(msg, antes) {
+  /** lugar: de guardaLugar, para continuar de onde estava; id: a mudança que o botão Desfazer da faixa desfaz. */
+  function redesenha(msg, antes, lugar, id) {
     recalcula();
     guardaTrabalho();
     travaPassos();
     desenhaRetomada();
     const r = estado.resultado;
-    $("feito").textContent = `${msg} Erros: ${antes.erros} antes, ${r.erros} agora. Avisos: ${antes.avisos} antes, ${r.avisos} agora.`;
-    $("feito").hidden = false;
+    $("feito").hidden = true;
+    $("ultima-texto").replaceChildren(msg, el("span", { class: "contagem", textContent: ` Erros: ${antes.erros} antes, ${r.erros} agora. Avisos: ${antes.avisos} antes, ${r.avisos} agora.` }));
+    $("ultima").hidden = false;
+    $("desfaz-ultima").hidden = !id;
+    $("desfaz-ultima").onclick = () => desfaz(id, true);
     desenhaResultado();
-    $(estado.edicoes.length ? "t-mudancas" : "t-resultado").focus({ preventScroll: true });
-    $("feito").scrollIntoView({ block: "nearest" });
+    if (lugar) { voltaAoLugar(lugar); return; }
+    const titulo = $(estado.edicoes.length ? "t-mudancas" : "t-resultado");
+    titulo.focus({ preventScroll: true });
+    titulo.scrollIntoView({ block: "nearest" });
   }
 
-  function muda(edicao, msg) {
+  function muda(edicao, msg, p) {
     sincroniza();
-    const antes = estado.resultado;
-    estado.edicoes = [...estado.edicoes, { id: proximaEdicao++, ...edicao }];
-    redesenha(msg, antes);
+    const antes = estado.resultado, lugar = guardaLugar(p, edicao.linhas && edicao.linhas.length === 1 ? edicao.linhas[0] : 0, Boolean(edicao.certo)), id = proximaEdicao++;
+    estado.edicoes = [...estado.edicoes, { id, ...edicao }];
+    redesenha(msg, antes, lugar, id);
+  }
+
+  function desfaz(id, naLista) {
+    if (sincroniza()) return;
+    const antes = estado.resultado, lugar = naLista ? guardaLugar() : null;
+    estado.edicoes = estado.edicoes.filter(x => x.id !== id);
+    redesenha("Mudança desfeita.", antes, lugar);
   }
 
   function desenhaMudancas() {
@@ -835,12 +962,7 @@
         partes.push(`${nome}: de ${resume(de)} para ${`${ms[0].depois} ${ms[0].depoisNome}`.trim()} (${ms.length === 1 ? "linha" : "linhas"} ${resume(ms.map(m => m.linha))})`);
       }
       const texto = partes.join(". ") + "." + (e.motivo ? ` Motivo: ${e.motivo}` : "");
-      itens.push(el("li", {}, el("span", { textContent: texto }), botao("Desfazer", () => {
-        if (sincroniza()) return;
-        const antes = estado.resultado;
-        estado.edicoes = estado.edicoes.filter(x => x.id !== e.id);
-        redesenha("Mudança desfeita.", antes);
-      }, `Desfazer: ${texto}`)));
+      itens.push(el("li", {}, el("span", { textContent: texto }), botao("Desfazer", () => desfaz(e.id), `Desfazer: ${texto}`)));
     }
     $("mudancas").hidden = !itens.length;
     $("t-mudancas").textContent = `O que você mudou (${itens.length})`;
@@ -854,7 +976,7 @@
   function abreEdicao(p, itens, sugestao) {
     const qual = p.tipo.startsWith("credito") ? "credito" : "debito", um = itens.length === 1, i = itens[0];
     const nomeQual = qual === "credito" ? "conta crédito" : "conta débito";
-    edicao = { itens, qual, conta: sugestao ? sugestao.conta : "", marcadas: new Set(um ? [i.linha] : sugestao ? sugestao.linhas : []) };
+    edicao = { p, itens, qual, conta: sugestao ? sugestao.conta : "", marcadas: new Set(um ? [i.linha] : sugestao ? sugestao.linhas : []) };
     $("edicao-titulo").textContent = um ? `Corrigir a linha ${i.linha}` : `Trocar a ${nomeQual}`;
     $("edicao-lancamento").textContent = um
       ? `${i.data}, ${i.fornecedor || "sem fornecedor"}, R$ ${i.valor}. Conta atual: ${i.conta ? `${i.conta} ${i.contaNome}` : "vazia"}.` : p.titulo;
@@ -925,9 +1047,9 @@
       : !um && !edicao.marcadas.size ? "Marque pelo menos um lançamento."
       : !Object.keys(campos).length || !linhas.length ? (um ? "Nada mudou. Escolha outra conta ou mude o histórico." : "Os lançamentos marcados já usam essa conta.") : "";
     if (erro) { $("erro-edicao").textContent = erro; return; }
-    const motivo = $("motivo").value.trim();
+    const motivo = $("motivo").value.trim(), { p } = edicao;
     $("edicao").close();
-    muda({ linhas, campos, motivo }, um ? `Linha ${linhas[0]} corrigida.` : `Conta trocada em ${R.plural(linhas.length, "lançamento", "lançamentos")}.`);
+    muda({ linhas, campos, motivo }, um ? `Linha ${linhas[0]} corrigida.` : `Conta trocada em ${R.plural(linhas.length, "lançamento", "lançamentos")}.`, p);
   });
   $("edicao-cancelar").addEventListener("click", () => $("edicao").close());
 
@@ -1029,14 +1151,15 @@
       corpo.append(...itens.slice(corpo.children.length, corpo.children.length + POR_VEZ).map(i => el("tr", {},
         el("td", { textContent: i.linha ? `Linha ${i.linha}` : i.onde }), el("td", { class: "texto", textContent: i.descricao }),
         el("td", { class: "num", textContent: i.valor }), el("td", { textContent: i.data }), comDetalhe ? el("td", { class: "texto", textContent: i.detalhe }) : null)));
+      papeis(corpo);
       const faltam = itens.length - corpo.children.length;
       mais.hidden = !faltam;
       mais.textContent = `Mostrar mais ${Math.min(faltam, POR_VEZ)} de ${faltam}`;
     };
     mostra();
     const titulos = ["Onde", "Descrição", "Valor (R$)", "Data"].concat(comDetalhe ? ["Detalhe"] : []);
-    return [el("div", { class: "rolagem", role: "region", tabindex: "0", "aria-label": nome }, el("table", {},
-      el("thead", {}, el("tr", {}, ...titulos.map((t, k) => el("th", { scope: "col", class: k === 2 ? "num" : "", textContent: t })))), corpo)), mais];
+    return [papeis(el("div", { class: "rolagem", role: "region", tabindex: "0", "aria-label": nome }, el("table", {},
+      el("thead", {}, el("tr", {}, ...titulos.map((t, k) => el("th", { scope: "col", class: k === 2 ? "num" : "", textContent: t })))), corpo))), mais];
   }
 
   /** O que perguntar antes do TXT; vazio se não há extrato ou se tudo confere. */
@@ -1067,14 +1190,18 @@
   // ---------- TXT (formato em teste) ----------
 
   function desenhaTxt() {
-    const { avisos, mudancas } = estado.resultado;
+    const { avisos, mudancas, erros, problemas, faltaParaTxt } = estado.resultado;
     const { motivos, conteudo } = R.geraTxt(estado.resultado);
     $("txt-situacao").replaceChildren(...(motivos.length
-      ? [el("p", { textContent: "O botão libera quando isto for resolvido:" }), el("ul", {}, ...motivos.map(m => el("li", { textContent: m })))]
+      ? [el("p", { textContent: erros ? `O TXT libera quando não houver mais erros. Falta corrigir ${R.plural(erros, "erro", "erros")}:` : "O TXT libera quando isto for resolvido:" }),
+        el("ul", {}, ...(erros ? motivos.slice(0, faltaParaTxt.length ? 1 : 0) : motivos).map(m => el("li", { textContent: m })),
+          ...problemas.filter(p => p.nivel === "erro").map(p => el("li", {}, ligacaoProblema(p))))]
       : [el("p", { textContent: `Pronto: ${R.plural(estado.resultado.quantidade, "lançamento", "lançamentos")}, R$ ${R.formataReais(estado.resultado.total)}.` +
         (mudancas.length ? " O arquivo já sai com o que você corrigiu aqui." : "") +
         (avisos ? ` Há ${R.plural(avisos, "aviso não resolvido", "avisos não resolvidos")}.` : "") })]));
     $("baixar-txt").disabled = conteudo === null;
+    desenhaBaixado(conteudo);
+    desenhaSituacao(conteudo !== null);
     if (conteudo === null) return;
     const vazios = R.semHistoricoNoTxt(estado.resultado);
     const { foraDoMes, mes } = estado.resultado;
@@ -1083,27 +1210,67 @@
     const doExtrato = pendenciasDoExtrato();
     if (doExtrato) $("txt-situacao").append(el("div", { class: "nota nota-aviso" }, el("p", { textContent: doExtrato })));
     if (vazios.length) $("txt-situacao").append(el("div", { class: "nota nota-aviso" },
-      el("p", {}, el("strong", { textContent: `${fraseSemHistorico(vazios)}.` }), " Alguns sistemas recusam o arquivo inteiro por isso. Escreva do que se trata cada pagamento, no aviso Histórico vazio do resultado.")));
+      el("p", {}, el("strong", { textContent: `${fraseSemHistorico(vazios)}.` }), " Alguns sistemas recusam o arquivo inteiro por isso. " + (problemas.some(p => p.tipo === "historico-vazio")
+        ? "Escreva do que se trata cada pagamento, no aviso Histórico vazio do resultado."
+        : "Você marcou esse aviso como certo. Para escrever o histórico, use Desfazer em \"O que você mudou\" e corrija a linha."))));
     $("txt-situacao").append(...R.sequenciasNoTxt(estado.resultado).map(s => el("div", { class: "nota nota-aviso" },
       el("p", {}, el("strong", { textContent: `${s.titulo}${s.marcada ? " (você marcou como certo)" : ""}.` }), " No TXT, vai assim:"),
       el("ul", {}, ...s.contas.map(c => el("li", { textContent: c }))),
       el("p", { textContent: s.marcada ? "Se não for isso, use Desfazer em O que você mudou e corrija a conta." : "No aviso do resultado, corrija a conta ou, se estiver certa, marque como certo." }))));
+  }
+  function ligacaoProblema(p) {
+    const linhas = p.itens.map(i => i.linha);
+    const b = botao(p.titulo + (linhas.length ? `: ${linhas.length === 1 ? "linha" : "linhas"} ${resume(linhas)}` : ""), () => {
+      if (estado.filtro !== "erro") mostraTudo();
+      const a = artigos().find(x => x.dataset.chave === chaveProblema(p));
+      if (a) mostraProblema(a);
+    });
+    b.className = "ligacao";
+    return b;
+  }
+
+  /** De que conferência é o TXT baixado: "desta", "mes" (mesma aba da planilha, com outro mês escolhido) ou "outra". */
+  const deQual = b => (b.arquivo !== estado.arquivo || b.aba !== estado.abas[estado.aba].nome ? "outra" : b.mes !== estado.mes ? "mes" : "desta");
+
+  /** Depois de baixar: o que fazer com o arquivo, ou que ele ficou velho. */
+  function desenhaBaixado(conteudo) {
+    const b = estado.txtBaixado, igual = b && b.conteudo === conteudo;
+    const qual = b && !igual ? deQual(b) : "";
+    $("txt-baixado").hidden = !b;
+    $("txt-baixado").className = "nota " + (igual ? "nota-feito" : qual === "outra" ? "" : "nota-aviso");
+    $("txt-baixado").replaceChildren(...(!b ? [] : igual ? [
+      el("p", {}, el("strong", { textContent: `O TXT foi gerado: ${b.nome}` }), ` (${b.resumo}). Procure na pasta de downloads do navegador. Ainda falta:`),
+      el("ol", {}, el("li", { textContent: "Enviar à contabilidade e pedir para importar primeiro em uma empresa de teste." }),
+        el("li", { textContent: `Confirmar com ela se entraram ${b.resumo}.` }))]
+      : qual === "mes" ? [el("p", {}, el("strong", { textContent: `${b.nome} foi baixado antes de você mudar o mês.` }), " Se era para este fechamento, está desatualizado: não use e baixe de novo.")]
+      : qual === "outra" ? [el("p", { textContent: `O TXT que você baixou antes, ${b.nome}, é de outra conferência. O desta ainda não foi baixado.` })]
+      : [el("p", {}, el("strong", { textContent: "Você mudou algo depois de baixar o TXT." }), ` O arquivo baixado antes, ${b.nome}, está desatualizado: não use. `, conteudo === null ? "Resolva o que falta e baixe de novo." : "Baixe de novo.")]));
+  }
+
+  /** O que confirmar antes de baixar o TXT. */
+  function perguntasDoTxt() {
+    const { foraDoMes, mes } = estado.resultado, vazios = R.semHistoricoNoTxt(estado.resultado), doExtrato = pendenciasDoExtrato();
+    const perguntas = R.sequenciasNoTxt(estado.resultado).map(s => `${s.titulo}. ${s.contas.join("; ")}.`);
+    if (foraDoMes.length) perguntas.push(`${fraseForaDoMes(foraDoMes, mes)}.`);
+    if (vazios.length) perguntas.push(`${fraseSemHistorico(vazios)}.`);
+    if (doExtrato) perguntas.push(doExtrato);
+    return perguntas;
   }
   const fraseSemHistorico = ls => `${R.plural(ls.length, "lançamento", "lançamentos")} sem histórico (${ls.length === 1 ? "linha" : "linhas"} ${resume(ls)})`;
   const fraseForaDoMes = (ls, mes) => `${R.plural(ls.length, "lançamento", "lançamentos")} fora do fechamento de ${mes} (${ls.length === 1 ? "linha" : "linhas"} ${resume(ls)})`;
   $("baixar-txt").addEventListener("click", async () => {
     if (sincroniza()) return;
     const visto = estado.resultado;
-    const suspeitas = R.sequenciasNoTxt(estado.resultado), vazios = R.semHistoricoNoTxt(estado.resultado);
-    const perguntas = suspeitas.map(s => `${s.titulo}. ${s.contas.join("; ")}.`);
-    const { foraDoMes, mes } = estado.resultado;
-    if (foraDoMes.length) perguntas.push(`${fraseForaDoMes(foraDoMes, mes)}.`);
-    if (vazios.length) perguntas.push(`${fraseSemHistorico(vazios)}.`);
-    if (pendenciasDoExtrato()) perguntas.push(pendenciasDoExtrato());
+    const perguntas = perguntasDoTxt();
     if (perguntas.length && !(await confirma(`${perguntas.join(" ")} Confirmou com a contabilidade?`, "Baixar mesmo assim"))) return;
     if (sincroniza() || estado.resultado !== visto) return; // mudou em outra aba com a pergunta aberta; a tela já avisou
     const { conteudo } = R.geraTxt(estado.resultado);
-    if (conteudo !== null) baixa(semExtensao(estado.arquivo) + ".txt", conteudo, "text/plain");
+    if (conteudo === null) return;
+    const nome = semExtensao(estado.arquivo) + ".txt", { quantidade, total } = estado.resultado;
+    baixa(nome, conteudo, "text/plain");
+    estado.txtBaixado = { nome, conteudo, arquivo: estado.arquivo, aba: estado.abas[estado.aba].nome, mes: estado.mes, resumo: `${R.plural(quantidade, "lançamento", "lançamentos")}, somando R$ ${R.formataReais(total)}` };
+    desenhaBaixado(conteudo);
+    $("txt-baixado").scrollIntoView({ block: "nearest" });
   });
 
   // ---------- Exemplo ----------
@@ -1116,7 +1283,7 @@
     const { arquivo, abas, aba, cabecalho, mapa, mes } = estado;
     antesDoExemplo = { arquivo, abas, aba, cabecalho, mapa, mes, extrato: null };
     const x = window.Exemplo;
-    Object.assign(estado, { exemplo: true, extrato: null, arquivo: x.arquivo, abas: x.abas, aba: 0, cabecalho: 0, mapa: R.sugereColunas(x.abas[0].linhas, 0), mes: x.mes });
+    Object.assign(estado, { exemplo: true, extrato: null, txtBaixado: null, arquivo: x.arquivo, abas: x.abas, aba: 0, cabecalho: 0, mapa: R.sugereColunas(x.abas[0].linhas, 0), mes: x.mes });
     desenhaPassos();
     confere(R.expande(x.contas), x.empresa);
   });

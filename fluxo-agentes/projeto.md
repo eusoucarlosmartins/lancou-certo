@@ -37,6 +37,8 @@ Atualizado em: 30/12/2026
 | 30/12/2026 | A memória só aprende quando a pessoa manda | Não repetir erro no mês seguinte |
 | 30/12/2026 | Extrato OFX só compara e avisa; não corrige, não bloqueia o TXT e não fica salvo | Valor e data iguais não provam que é o mesmo pagamento |
 | 30/12/2026 | Leitor de OFX próprio (`extrato.js`) | Biblioteca avaliada lia só UTF-8 e fazia mais do que o necessário |
+| 30/12/2026 | Faixa presa no alto diz o que falta para o TXT; correção não tira a pessoa do lugar | Avaliação de UX: o botão do TXT ficava a seis telas do resultado |
+| 30/12/2026 | Botão verde só no próximo passo; nenhum "certo" verde na situação | Verde ali daria confiança falsa: aviso pode continuar aberto |
 | 30/12/2026 | Publicar exige um "sim" próprio | Os pacotes 2 e 3 foram ao ar sem essa pergunta |
 
 ## Em aberto
@@ -56,3 +58,6 @@ Atualizado em: 30/12/2026
 | 30/12/2026 | Correções, 3ª rodada, mais a conferência final de 5b2ee9d | 8,3 (aprovado) | mesmo agente |
 | 30/12/2026 | Comparação com extrato, 1ª rodada | 6,5 (reprovado) | 1 agente, cerca de 2 min |
 | 30/12/2026 | Comparação com extrato, 2ª rodada | 8,7 (aprovado) | mesmo agente |
+| 30/12/2026 | Avaliação de UX e de UI, com protótipo | sem nota | 2 agentes, cerca de 5 min |
+| 30/12/2026 | Visual novo e pacote de uso, 1ª rodada | 7,4 (reprovado) | 1 agente, cerca de 3 min |
+| 30/12/2026 | Visual novo e pacote de uso, 2ª rodada | 7,8 (reprovado) | mesmo agente, cerca de 3 min |

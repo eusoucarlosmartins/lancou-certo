@@ -136,6 +136,7 @@
     try { return JSON.parse(window.localStorage.getItem(chave)); } catch (e) { return null; }
   }
 
+  /** Devolve true se há algo que não dá para ler. */
   function avisaDanificados() {
     const ruim = chave => {
       let bruto = null;
@@ -146,6 +147,7 @@
     const quais = [ruim(CHAVE_TRABALHOS) ? "as correções salvas" : "", ruim(CHAVE_DOCS) ? "as marcações de documento" : "", ruim(CHAVE_MEMORIA) ? "as contas lembradas" : ""].filter(Boolean);
     if (quais.length) recado(`Não foi possível ler ${quais.join(", ")} neste navegador, porque os dados estão danificados. ` +
       "Confira a planilha desde o começo. Se você tem uma cópia de segurança, ela traz as contas lembradas.", "erro");
+    return quais.length > 0;
   }
 
   function leTrabalhos() {
@@ -1361,6 +1363,7 @@
     });
     $("baixar-falta").disabled = !falta;
     $("em-grupo").hidden = !sem;
+    $("erro-grupo").textContent = "";
     $("rotulo-grupo").textContent = `Marcar ${sem === 1 ? "o que não foi marcado" : `os ${sem} não marcados`} como`;
     if (!$("doc-grupo").options.length) $("doc-grupo").append(...opcoesDeDoc("Escolha"));
     $("onde-docs").textContent = estado.exemplo ? "No exemplo, nada fica salvo."
@@ -1479,6 +1482,6 @@
   carrega();
   if (!empresaAtiva() && estado.empresas.length) estado.ativa = estado.empresas[0].nome;
   desenhaPassos();
-  avisaDanificados();
-  if (leSalvo(CHAVE_TRABALHOS) || leSalvo(CHAVE_DOCS)) alteraTrabalhos(() => {}); // apaga de vez o que passou do prazo
+  // Apaga de vez o que passou do prazo; com dados danificados não mexe, para o aviso não sumir na próxima abertura
+  if (!avisaDanificados() && (leSalvo(CHAVE_TRABALHOS) || leSalvo(CHAVE_DOCS))) alteraTrabalhos(() => {});
 })();

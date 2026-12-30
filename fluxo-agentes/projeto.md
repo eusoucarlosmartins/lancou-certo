@@ -47,10 +47,10 @@ Atualizado em: 30/12/2026
 - Nome do sistema contábil, limite do histórico e importação do TXT em empresa de teste.
 
 ## Limites conhecidos
-- Ao trocar o arquivo depois de apagar, incluir ou renumerar linhas, lançamentos muito parecidos ainda podem se confundir. É raro, mas confira as correções.
+- Ao trocar o arquivo depois de apagar, incluir ou renumerar linhas, lançamentos muito parecidos ainda podem se confundir. É raro, mas confira as correções e as marcações de documento.
 - A memória pode juntar números que parecem data, como "Contrato 10/25" e "Contrato 11/26".
 - Extrato: compara só valor e data, não o nome; conta repetida no mesmo OFX é comparada uma por vez; ainda não testado com arquivo real de banco.
-- TXT baixado: a página só lembra do último. Ao voltar a uma planilha já baixada, diz que o TXT dela não foi baixado; ao trocar o mês e reenviar com outro nome, deixa de dizer "não use".
+- TXT baixado: a página só lembra do último. Ao voltar a uma planilha já baixada, não mostra que o TXT dela já foi baixado; ao trocar o mês e reenviar com outro nome, deixa de dizer "não use".
 - Resumo: só reconhece o último TXT baixado, e só até recarregar, trocar de empresa ou abrir o exemplo.
 - Não testado: Firefox, Safari, celular físico e importação em sistema contábil.
 
@@ -67,3 +67,4 @@ Atualizado em: 30/12/2026
 | 30/12/2026 | Visual novo e pacote de uso, 2ª rodada | 7,8 (reprovado) | mesmo agente, cerca de 3 min |
 | 30/12/2026 | Visual novo e pacote de uso, 3ª rodada, commit 21aeb97 | 8,4 (aprovado) | mesmo agente |
 | 30/12/2026 | Documentos e resumo do fechamento, 1ª rodada | 7,2 (reprovado) | 1 agente, cerca de 4 min |
+| 30/12/2026 | Documentos e resumo do fechamento, 2ª rodada, commit 4124e2c | 8,5 (aprovado) | mesmo agente |

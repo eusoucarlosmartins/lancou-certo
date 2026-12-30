@@ -149,8 +149,38 @@
     </div>
   </section>
 
+  <section id="passo-extrato" class="passo" aria-labelledby="t-extrato" hidden>
+    <h2 id="t-extrato"><span class="numero" aria-hidden="true">4</span>Comparar com o extrato (opcional)</h2>
+    <div class="conteudo">
+      <p>Veja se cada pagamento saiu mesmo do banco e se falta lançar alguma saída. No site do banco, exporte o extrato da conta em <strong>OFX</strong>, de preferência do mês inteiro.</p>
+      <div class="acoes">
+        <span class="arquivo" id="escolhe-extrato"><input type="file" id="arquivo-extrato" accept=".ofx"><label for="arquivo-extrato" id="rotulo-extrato" class="botao">Escolher extrato</label></span>
+        <button type="button" id="extrato-exemplo" class="botao" hidden>Usar extrato de exemplo</button>
+        <button type="button" id="tirar-extrato" class="botao" hidden>Tirar extrato</button>
+      </div>
+      <p class="apoio">O extrato não sai do computador e não fica salvo. Ao recarregar a página, escolha de novo.</p>
+      <div id="extrato-lido" hidden>
+        <p id="info-extrato"></p>
+        <div class="grade">
+          <div class="campo" id="campo-conta-ofx"><label for="conta-ofx">Conta do extrato</label><select id="conta-ofx"></select></div>
+          <div class="campo" id="campo-conta-banco"><label for="conta-banco">Conta crédito deste banco na planilha</label><select id="conta-banco"></select></div>
+        </div>
+        <p id="falta-conta" class="nota nota-aviso" hidden></p>
+        <div id="comparacao">
+          <dl id="resumo-extrato" class="resumo"></dl>
+          <p class="apoio">Comparamos só valor e data, não o nome. Os outros pontos são para você ver; nada muda na planilha.</p>
+          <div id="alertas-extrato"></div>
+          <div id="grupos-extrato"></div>
+          <details id="pares-extrato"><summary id="t-pares"></summary><div id="lista-pares"></div></details>
+          <p id="notas-extrato" class="apoio"></p>
+          <div class="acoes"><button type="button" id="baixar-comparacao" class="botao">Baixar comparação</button></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <section id="passo-txt" class="passo" aria-labelledby="t-txt" hidden>
-    <h2 id="t-txt"><span class="numero" aria-hidden="true">4</span>Arquivo TXT para importar</h2>
+    <h2 id="t-txt"><span class="numero" aria-hidden="true">5</span>Arquivo TXT para importar</h2>
     <div class="conteudo">
       <div id="txt-situacao" role="status"></div>
       <p class="nota nota-aviso"><strong>Formato em teste.</strong> A importação ainda não foi confirmada em nenhum sistema contábil. Antes de usar, peça para a contabilidade importar uma amostra em uma empresa de teste.</p>
@@ -212,6 +242,7 @@
 
 <script src="vendor/xlsx.full.min.js"></script>
 <script src="regras.js"></script>
+<script src="extrato.js"></script>
 <script src="exemplo.js"></script>
 <script src="app.js"></script>
 </body>

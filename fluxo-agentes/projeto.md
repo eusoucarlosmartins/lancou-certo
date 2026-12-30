@@ -12,6 +12,7 @@ Atualizado em: 30/12/2026
 | Arquivo | O que faz |
 |---|---|
 | `regras.js` | Todas as regras, sem tela: leitura, conferência, correções, memória e TXT |
+| `extrato.js` | Leitura do OFX e comparação com os pagamentos, sem tela |
 | `app.js` | Tela e o que fica salvo no navegador |
 | `index.html`, `estilo.css` | Página |
 | `exemplo.js` | Dados inventados do "Ver com exemplo" |
@@ -34,6 +35,8 @@ Atualizado em: 30/12/2026
 | 30/12/2026 | Texto acima de 120 caracteres só avisa | O limite do sistema contábil ainda não é conhecido |
 | 30/12/2026 | Correções salvas por 90 dias, sem a planilha | Não perder trabalho e guardar o mínimo |
 | 30/12/2026 | A memória só aprende quando a pessoa manda | Não repetir erro no mês seguinte |
+| 30/12/2026 | Extrato OFX só compara e avisa; não corrige, não bloqueia o TXT e não fica salvo | Valor e data iguais não provam que é o mesmo pagamento |
+| 30/12/2026 | Leitor de OFX próprio (`extrato.js`) | Biblioteca avaliada lia só UTF-8 e fazia mais do que o necessário |
 | 30/12/2026 | Publicar exige um "sim" próprio | Os pacotes 2 e 3 foram ao ar sem essa pergunta |
 
 ## Em aberto
@@ -42,6 +45,7 @@ Atualizado em: 30/12/2026
 ## Limites conhecidos
 - Ao trocar o arquivo depois de apagar, incluir ou renumerar linhas, lançamentos muito parecidos ainda podem se confundir. É raro, mas confira as correções.
 - A memória pode juntar números que parecem data, como "Contrato 10/25" e "Contrato 11/26".
+- Extrato: compara só valor e data, não o nome; conta repetida no mesmo OFX é comparada uma por vez; ainda não testado com arquivo real de banco.
 - Não testado: Firefox, Safari, celular físico e importação em sistema contábil.
 
 ## Revisões e custo
@@ -50,3 +54,5 @@ Atualizado em: 30/12/2026
 | 30/12/2026 | Pacotes 1 a 3, já no ar | 6,5 (reprovado) | 1 agente, cerca de 4 min |
 | 30/12/2026 | Correções, 2ª rodada | 7,0 (reprovado) | mesmo agente, cerca de 3 min |
 | 30/12/2026 | Correções, 3ª rodada, mais a conferência final de 5b2ee9d | 8,3 (aprovado) | mesmo agente |
+| 30/12/2026 | Comparação com extrato, 1ª rodada | 6,5 (reprovado) | 1 agente, cerca de 2 min |
+| 30/12/2026 | Comparação com extrato, 2ª rodada | 8,7 (aprovado) | mesmo agente |

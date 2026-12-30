@@ -15,4 +15,8 @@ As correções ficam salvas só no navegador, por 90 dias, sem a planilha. Ao es
 
 Com **Lembrar estas contas**, a página guarda a conta de cada fornecedor e histórico, em código, e avisa no mês seguinte se algo mudar. Só sugere; quem troca é a pessoa.
 
+## Extrato do banco
+
+Depois da conferência, dá para escolher o extrato da conta em OFX e ver o que está na planilha e não saiu do banco, o que saiu e não foi lançado, datas diferentes e possíveis lotes. Compara só valor e data, e não muda nada. O extrato não é enviado nem salvo.
+
 Testes: `node --test "testes/*.test.js"`

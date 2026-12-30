@@ -87,8 +87,8 @@ td.texto { min-width: 116px; overflow-wrap: anywhere; }
 .resumo dd { font-size: 1.5rem; font-weight: 650; line-height: 1.3; font-variant-numeric: tabular-nums; }
 .resumo .tem-erro { color: var(--erro); }
 .resumo .tem-aviso { color: var(--aviso); }
-#alertas, #problemas { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
-#alertas:empty { display: none; }
+#alertas, #problemas, #extrato-lido, #comparacao, #alertas-extrato, #grupos-extrato { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+#alertas:empty, #alertas-extrato:empty, #grupos-extrato:empty, #notas-extrato:empty { display: none; }
 .barra { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: flex-end; justify-content: space-between; }
 .filtro legend { margin-bottom: 4px; }
 .filtro label { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin-right: 18px; font-weight: 400; cursor: pointer; font-size: 1rem; }
@@ -148,7 +148,7 @@ dialog.largo { width: min(720px, calc(100vw - 32px)); }
   :root { --fundo: #fff; --folha: #fff; --tinta: #000; --apoio: #333; --linha: #bbb; --linha-forte: #666; --acao: #000; --erro: #8a1f10; --aviso: #5c3e00; --erro-fundo: #fff; --aviso-fundo: #fff; --listra: #fff; color-scheme: light; }
   body { font-size: 11pt; }
   .resumo dd { font-size: 14pt; white-space: nowrap; }
-  .topo p, #passo-plano, #passo-planilha, .barra, #passo-txt, #corrigida, #em-correcao, #feito, #mudancas .acoes, #mudancas .apoio, #lista-mudancas .botao, .acao, .problema > .acoes, #recado, #aviso-gravacao, #sair-exemplo, .problema > .botao { display: none !important; }
+  .topo p, #passo-plano, #passo-planilha, .barra, #passo-txt, #passo-extrato, #corrigida, #em-correcao, #feito, #mudancas .acoes, #mudancas .apoio, #lista-mudancas .botao, .acao, .problema > .acoes, #recado, #aviso-gravacao, #sair-exemplo, .problema > .botao { display: none !important; }
   .passo { border: 0; padding: 0; }
   .conteudo { padding: 0; }
   .largura { max-width: none; padding: 0; }

@@ -39,6 +39,16 @@
     ["0019", d(24), "720", "10", 88.4, 25, "#N/D", "de", "Reparo elétrico"],
     ["", "", "", "", 6022.76, "", "", "", ""]
   ];
+  /** Extrato inventado: tem par certo, data diferente, cobrança que saiu uma vez só e tarifa sem lançamento. */
+  const saida = (dia, valor, nome) => `<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>202603${dia}<TRNAMT>-${valor}<FITID>${dia}${valor}<MEMO>${nome}</STMTTRN>`;
+  const extrato = ["OFXHEADER:100", "DATA:OFXSGML", "", "<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><BANKACCTFROM><BANKID>999<ACCTID>00012345</BANKACCTFROM>",
+    "<BANKTRANLIST><DTSTART>20260301<DTEND>20260331",
+    saida("02", "184.90", "Pagamento Papelaria Lapis Azul"), saida("04", "412.37", "Debito Energia Ficticia"),
+    saida("04", "96.00", "PIX Beatriz Exemplo"), saida("05", "132.50", "PIX Caio Modelo"), saida("06", "1250.00", "Pagamento de imposto"),
+    saida("09", "980.45", "Pagamento de imposto"), saida("10", "1104.20", "Pagamento de imposto"), saida("11", "873.15", "Pagamento de imposto"),
+    saida("12", "59.90", "Programa Inventado"), saida("16", "75.00", "Loja Faz de Conta"), saida("20", "35.00", "Correio de Brinquedo"),
+    saida("24", "88.40", "Reparo"), saida("31", "42.00", "Tarifa mensal da conta"),
+    "</BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>"].join("\r\n");
   /** Arquivo Excel do exemplo, para testar "Baixar planilha corrigida". */
   const bytes = XLSX => {
     const celula = v => (typeof v === "object" ? { t: "n", v: Date.UTC(v.ano, v.mes - 1, v.dia) / 86400000 + 25569, z: "dd/mm/yyyy" } : v);
@@ -46,5 +56,5 @@
     XLSX.utils.book_append_sheet(livro, XLSX.utils.aoa_to_sheet(linhas.map(l => l.map(celula))), "Exemplo");
     return new Uint8Array(XLSX.write(livro, { type: "array", bookType: "xlsx" }));
   };
-  return { bytes, mes: "2026-03", empresa: "Empresa Exemplo", arquivo: "exemplo-inventado.xlsx", contas, abas: [{ nome: "Exemplo", original: "Exemplo", linhas: linhas.map((c, i) => ({ n: i + 1, c })) }] };
+  return { bytes, extrato, mes: "2026-03", empresa: "Empresa Exemplo", arquivo: "exemplo-inventado.xlsx", contas, abas: [{ nome: "Exemplo", original: "Exemplo", linhas: linhas.map((c, i) => ({ n: i + 1, c })) }] };
 });

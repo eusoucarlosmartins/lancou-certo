@@ -1,7 +1,7 @@
 /* Tela. Todo texto vindo de arquivo entra por textContent; nunca por innerHTML. */
 (function () {
   "use strict";
-  const R = window.Regras;
+  const R = window.Regras, X = window.Extrato;
   const $ = id => document.getElementById(id);
   const CHAVE = "conferencia-contabil:v1";
   const LIMITE_MB = 20;
@@ -10,7 +10,8 @@
   const estado = {
     empresas: [], ativa: "", exemplo: false, planoLido: null,
     arquivo: "", abas: null, aba: 0, cabecalho: -1, mapa: {}, lembrado: false, resultado: null, nomeEmpresa: "", filtro: "tudo",
-    bytes: null, contas: [], edicoes: [], mes: "", idTrabalho: "", salvo: true, gravado: "[]", memoria: new Map()
+    bytes: null, contas: [], edicoes: [], mes: "", idTrabalho: "", salvo: true, gravado: "[]", memoria: new Map(),
+    extrato: null, comparacao: null // o extrato só existe na memória da página: nunca é gravado
   };
   let soMemoria = false; // o que está na tela é mais novo que o salvo
   let naoGrava = false;  // gravar apagaria dados danificados sem cópia
@@ -348,7 +349,7 @@
     estado.resultado = null;
     estado.edicoes = [];
     travaPassos();
-    $("passo-resultado").hidden = $("passo-txt").hidden = true;
+    $("passo-resultado").hidden = $("passo-extrato").hidden = $("passo-txt").hidden = true;
   }
 
   async function lendo(passo, arquivo, trabalho) {
@@ -416,6 +417,7 @@
 
   /** O resultado depende do plano: trocar de empresa sempre pede nova conferência. */
   function trocouEmpresa() {
+    estado.extrato = null;
     limpaResultado();
     desenhaPassos();
     if (empresaAtiva() && estado.abas) abreAba(estado.aba);
@@ -466,6 +468,7 @@
   function planilhaLida(bytes, nome) {
     const abas = R.leArquivo(bytes, nome, window.XLSX);
     estado.arquivo = nome;
+    estado.extrato = null; // outra planilha pode ser de outro mês ou banco
     estado.bytes = bytes;
     estado.abas = abas;
     desenhaPassos();
@@ -599,9 +602,10 @@
 
   /** Planilha corrigida: mesma aba e mesmas colunas de antes, confere direto. */
   function planilhaCorrigida(bytes, nome) {
-    const abaAntes = estado.abas[estado.aba].nome, { mes, edicoes, mapa, cabecalho, idTrabalho } = estado;
+    const abaAntes = estado.abas[estado.aba].nome, { mes, edicoes, mapa, cabecalho, idTrabalho, extrato } = estado;
     const antigas = estado.abas[estado.aba].linhas.slice(cabecalho + 1);
     planilhaLida(bytes, nome);
+    estado.extrato = extrato; // é a mesma planilha, corrigida
     const i = estado.abas.findIndex(a => a.nome === abaAntes);
     if (i >= 0 && i !== estado.aba) abreAba(i);
     if (!estado.mes) { estado.mes = mes; desenhaMes(); }
@@ -664,7 +668,7 @@
     $("contexto").textContent = `${empresa}. Planilha ${estado.arquivo}` + (estado.abas.length > 1 ? `, aba ${nome}` : "") +
       (primeira ? `, a partir da linha ${primeira.n}` : "") + (estado.resultado.mes ? `. Fechamento de ${estado.resultado.mes}` : "") + `. Conferida em ${new Date().toLocaleDateString("pt-BR")}.` +
       (estado.memoria.size ? ` Comparamos ${R.plural(estado.resultado.reconhecidos, "lançamento", "lançamentos")} com os meses anteriores.` : "");
-    $("passo-resultado").hidden = $("passo-txt").hidden = false;
+    $("passo-resultado").hidden = $("passo-extrato").hidden = $("passo-txt").hidden = false;
     desenhaResultado();
     $("t-resultado").focus({ preventScroll: true });
     $(estado.exemplo ? "faixa-exemplo" : "passo-resultado").scrollIntoView({ block: "start" });
@@ -711,6 +715,7 @@
       : "Este navegador não deixou salvar as mudanças: baixe os arquivos antes de fechar a página.";
     desenhaMudancas();
     desenhaProblemas();
+    desenhaExtrato();
     desenhaTxt();
     desenhaLembrar();
   }
@@ -963,6 +968,102 @@
     $(temPlano ? "arquivo-planilha" : "arquivo-plano").focus({ preventScroll: true });
   });
 
+  // ---------- Extrato do banco ----------
+
+  function extratoLido(bytes, nome) {
+    const lido = X.leOfx(bytes);
+    if (!estado.resultado) return;
+    estado.extrato = { arquivo: nome, contas: lido.contas, cartoes: lido.cartoes, qual: lido.contas.length === 1 ? 0 : -1, credito: "" };
+    desenhaExtrato();
+    desenhaTxt();
+    $("extrato-lido").scrollIntoView({ block: "nearest" });
+  }
+
+  function desenhaExtrato() {
+    const x = estado.extrato, r = estado.resultado;
+    estado.comparacao = null;
+    $("escolhe-extrato").hidden = estado.exemplo;
+    $("extrato-exemplo").hidden = !estado.exemplo || Boolean(x);
+    $("rotulo-extrato").textContent = x ? "Escolher outro extrato" : "Escolher extrato";
+    $("tirar-extrato").hidden = $("extrato-lido").hidden = !x;
+    if (!x) return;
+    const bancos = X.contasDoBanco(r.registros), semCredito = !bancos.length;
+    // Com uma conta só não há o que escolher; com mais de uma, adivinhar esconderia diferença
+    if (!bancos.some(b => b.conta === x.credito)) x.credito = bancos.length === 1 ? bancos[0].conta : "";
+    const nomeConta = c => { const achada = estado.contas.find(k => k.codigo === c); return achada ? `${c} ${achada.nome}` : c; };
+    const opcoes = (id, itens, valor, vazio) => {
+      $(id).replaceChildren(el("option", { value: vazio, textContent: "Escolha a conta" }), ...itens.map(([v, t]) => el("option", { value: v, textContent: t })));
+      $(id).value = valor;
+    };
+    opcoes("conta-ofx", x.contas.map((c, i) => [i, `${c.nome}, ${R.plural(c.saidas.length, "saída", "saídas")}` + (c.inicio && c.fim ? `, de ${R.texto(c.inicio)} a ${R.texto(c.fim)}` : "")]), x.qual, -1);
+    opcoes("conta-banco", bancos.map(b => [b.conta, `${nomeConta(b.conta)} (${R.plural(b.quantidade, "lançamento", "lançamentos")})`]), x.credito, "");
+    $("campo-conta-ofx").hidden = x.contas.length === 1;
+    $("campo-conta-banco").hidden = semCredito;
+    const c = x.contas[x.qual];
+    $("info-extrato").textContent = `${x.arquivo}` + (c ? `: ${c.nome}, ${R.plural(c.saidas.length, "saída", "saídas")}` + (c.inicio && c.fim ? `, de ${R.texto(c.inicio)} a ${R.texto(c.fim)}` : "") : "") + "." +
+      (x.cartoes ? " A parte de cartão ou investimento deste arquivo não foi lida." : "") +
+      (semCredito ? " A planilha não tem coluna de conta crédito, então comparamos todos os lançamentos." : "");
+    const falta = !c ? "Este arquivo tem mais de uma conta. Escolha qual comparar." : !semCredito && !x.credito ? "Escolha a conta crédito que é deste banco, para não misturar pagamentos feitos por outra conta." : "";
+    $("falta-conta").textContent = falta;
+    $("falta-conta").hidden = !falta;
+    $("comparacao").hidden = Boolean(falta);
+    if (falta) return;
+
+    const f = estado.comparacao = X.compara(r.registros, c, { credito: x.credito, mes: estado.mes === "varios" ? "" : estado.mes });
+    const caixa = (nome, valor, classe) => el("div", {}, el("dt", { textContent: nome }), el("dd", { class: classe || "", textContent: valor }));
+    $("resumo-extrato").replaceChildren(caixa("Pagamentos comparados", f.pagamentos), caixa("Conferem", f.conferem), caixa("Pontos para ver", f.pontos, f.pontos ? "tem-aviso" : ""));
+    $("alertas-extrato").replaceChildren(...f.alertas.map(t => el("p", { class: "nota nota-aviso", textContent: t })));
+    $("grupos-extrato").replaceChildren(...(f.grupos.length ? f.grupos.map(g => el("article", { class: "problema aviso" },
+      el("h3", {}, el("span", { class: "selo", textContent: "Aviso" }), g.titulo), el("p", { textContent: g.explica }),
+      el("p", {}, el("strong", { textContent: "O que fazer: " }), g.fazer), ...tabelaExtrato(g.itens, g.titulo)))
+      : f.conferem ? [el("p", { class: "nota nota-feito", textContent: "Todos os pagamentos comparados conferem com o extrato, em valor e data." })] : []));
+    $("pares-extrato").hidden = !f.pares.length;
+    $("t-pares").textContent = `Ver os que conferem (${f.conferem})`;
+    $("lista-pares").replaceChildren(...tabelaExtrato(f.pares, "Conferem"));
+    $("notas-extrato").textContent = f.notas.join(" ");
+  }
+
+  function tabelaExtrato(itens, nome) {
+    const comDetalhe = itens.some(i => i.detalhe), corpo = el("tbody"), mais = botao("", () => mostra());
+    const mostra = () => {
+      corpo.append(...itens.slice(corpo.children.length, corpo.children.length + POR_VEZ).map(i => el("tr", {},
+        el("td", { textContent: i.linha ? `Linha ${i.linha}` : i.onde }), el("td", { class: "texto", textContent: i.descricao }),
+        el("td", { class: "num", textContent: i.valor }), el("td", { textContent: i.data }), comDetalhe ? el("td", { class: "texto", textContent: i.detalhe }) : null)));
+      const faltam = itens.length - corpo.children.length;
+      mais.hidden = !faltam;
+      mais.textContent = `Mostrar mais ${Math.min(faltam, POR_VEZ)} de ${faltam}`;
+    };
+    mostra();
+    const titulos = ["Onde", "Descrição", "Valor (R$)", "Data"].concat(comDetalhe ? ["Detalhe"] : []);
+    return [el("div", { class: "rolagem", role: "region", tabindex: "0", "aria-label": nome }, el("table", {},
+      el("thead", {}, el("tr", {}, ...titulos.map((t, k) => el("th", { scope: "col", class: k === 2 ? "num" : "", textContent: t })))), corpo)), mais];
+  }
+
+  /** O que perguntar antes do TXT; vazio se não há extrato ou se tudo confere. */
+  function pendenciasDoExtrato() {
+    const f = estado.comparacao;
+    if (!estado.extrato) return "";
+    if (!f) return "Você escolheu um extrato, mas falta indicar a conta para comparar.";
+    return [f.grupos.length ? `Comparação com o extrato: ${f.grupos.map(g => g.titulo).join("; ")}.` : "", ...f.alertas].filter(Boolean).join(" ");
+  }
+
+  const mudaExtrato = campo => ev => {
+    estado.extrato[campo] = campo === "qual" ? Number(ev.target.value) : ev.target.value;
+    desenhaExtrato();
+    desenhaTxt();
+  };
+  $("conta-ofx").addEventListener("change", mudaExtrato("qual"));
+  $("conta-banco").addEventListener("change", mudaExtrato("credito"));
+  $("tirar-extrato").addEventListener("click", () => {
+    estado.extrato = null;
+    desenhaExtrato();
+    desenhaTxt();
+    $(estado.exemplo ? "extrato-exemplo" : "arquivo-extrato").focus();
+  });
+  $("extrato-exemplo").addEventListener("click", () => extratoLido(new TextEncoder().encode(window.Exemplo.extrato), "extrato-inventado.ofx"));
+  $("baixar-comparacao").addEventListener("click", () =>
+    baixa(`${prefixo}-extrato-${semExtensao(estado.arquivo)}.csv`, X.comparacaoCsv(estado.comparacao, estado.nomeEmpresa, estado.arquivo, estado.extrato.arquivo), "text/csv;charset=utf-8"));
+
   // ---------- TXT (formato em teste) ----------
 
   function desenhaTxt() {
@@ -979,6 +1080,8 @@
     const { foraDoMes, mes } = estado.resultado;
     if (foraDoMes.length) $("txt-situacao").append(el("div", { class: "nota nota-aviso" },
       el("p", {}, el("strong", { textContent: `${fraseForaDoMes(foraDoMes, mes)}.` }), " Alguns sistemas recusam data fora do mês do fechamento.")));
+    const doExtrato = pendenciasDoExtrato();
+    if (doExtrato) $("txt-situacao").append(el("div", { class: "nota nota-aviso" }, el("p", { textContent: doExtrato })));
     if (vazios.length) $("txt-situacao").append(el("div", { class: "nota nota-aviso" },
       el("p", {}, el("strong", { textContent: `${fraseSemHistorico(vazios)}.` }), " Alguns sistemas recusam o arquivo inteiro por isso. Escreva do que se trata cada pagamento, no aviso Histórico vazio do resultado.")));
     $("txt-situacao").append(...R.sequenciasNoTxt(estado.resultado).map(s => el("div", { class: "nota nota-aviso" },
@@ -996,6 +1099,7 @@
     const { foraDoMes, mes } = estado.resultado;
     if (foraDoMes.length) perguntas.push(`${fraseForaDoMes(foraDoMes, mes)}.`);
     if (vazios.length) perguntas.push(`${fraseSemHistorico(vazios)}.`);
+    if (pendenciasDoExtrato()) perguntas.push(pendenciasDoExtrato());
     if (perguntas.length && !(await confirma(`${perguntas.join(" ")} Confirmou com a contabilidade?`, "Baixar mesmo assim"))) return;
     if (sincroniza() || estado.resultado !== visto) return; // mudou em outra aba com a pergunta aberta; a tela já avisou
     const { conteudo } = R.geraTxt(estado.resultado);
@@ -1010,9 +1114,9 @@
     fechaNovoPlano();
     recado("");
     const { arquivo, abas, aba, cabecalho, mapa, mes } = estado;
-    antesDoExemplo = { arquivo, abas, aba, cabecalho, mapa, mes };
+    antesDoExemplo = { arquivo, abas, aba, cabecalho, mapa, mes, extrato: null };
     const x = window.Exemplo;
-    Object.assign(estado, { exemplo: true, arquivo: x.arquivo, abas: x.abas, aba: 0, cabecalho: 0, mapa: R.sugereColunas(x.abas[0].linhas, 0), mes: x.mes });
+    Object.assign(estado, { exemplo: true, extrato: null, arquivo: x.arquivo, abas: x.abas, aba: 0, cabecalho: 0, mapa: R.sugereColunas(x.abas[0].linhas, 0), mes: x.mes });
     desenhaPassos();
     confere(R.expande(x.contas), x.empresa);
   });
@@ -1030,6 +1134,7 @@
   const soltaPlanilha = ligaArquivo($("arquivo-planilha"), planilhaLida);
   ligaArquivo($("arquivo-corrigido"), planilhaCorrigida);
   ligaArquivo($("arquivo-copia"), importaCopia);
+  const soltaExtrato = ligaArquivo($("arquivo-extrato"), extratoLido);
 
   // Arquivo solto fora do lugar abriria no navegador e apagaria a conferência da tela
   document.addEventListener("dragover", ev => ev.preventDefault());
@@ -1038,6 +1143,7 @@
     const arquivo = ev.dataTransfer && ev.dataTransfer.files[0];
     if (!(ev.target instanceof Element) || ev.target.closest("[inert]") || naoSalvo()) return;
     if (ev.target.closest("#passo-plano")) soltaPlano(arquivo);
+    else if (ev.target.closest("#passo-extrato") && !estado.exemplo) soltaExtrato(arquivo);
     else if (ev.target.closest("#passo-planilha") && !$("arquivo-planilha").disabled) soltaPlanilha(arquivo);
   });
 

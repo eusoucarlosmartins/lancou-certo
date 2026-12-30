@@ -982,7 +982,7 @@
     if (vazios.length) $("txt-situacao").append(el("div", { class: "nota nota-aviso" },
       el("p", {}, el("strong", { textContent: `${fraseSemHistorico(vazios)}.` }), " Alguns sistemas recusam o arquivo inteiro por isso. Escreva do que se trata cada pagamento, no aviso Histórico vazio do resultado.")));
     $("txt-situacao").append(...R.sequenciasNoTxt(estado.resultado).map(s => el("div", { class: "nota nota-aviso" },
-      el("p", {}, el("strong", { textContent: `${s.titulo}${s.marcada ? " (você marcou como certo)" : ""}.` }), " O mesmo histórico vai para o TXT nestas contas:"),
+      el("p", {}, el("strong", { textContent: `${s.titulo}${s.marcada ? " (você marcou como certo)" : ""}.` }), " No TXT, vai assim:"),
       el("ul", {}, ...s.contas.map(c => el("li", { textContent: c }))),
       el("p", { textContent: s.marcada ? "Se não for isso, use Desfazer em O que você mudou e corrija a conta." : "No aviso do resultado, corrija a conta ou, se estiver certa, marque como certo." }))));
   }

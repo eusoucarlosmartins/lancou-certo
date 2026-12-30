@@ -42,3 +42,6 @@ Atualizado em: 30/12/2026
 ## Revisões e custo
 | Data | O que | Nota | Custo |
 |---|---|---|---|
+| 30/12/2026 | Pacotes 1 a 3, já no ar | 6,5 (reprovado) | 1 agente, cerca de 4 min |
+| 30/12/2026 | Correções, 2ª rodada | 7,0 (reprovado) | mesmo agente, cerca de 3 min |
+| 30/12/2026 | Correções, 3ª rodada | 8,3 (aprovado) | mesmo agente |

@@ -426,7 +426,7 @@
   // Só sai o que tem cara de data, parcela ou número de documento. Na dúvida o número fica: perder uma comparação
   // é melhor que confundir duas despesas. Pares: expressão e o que fica no lugar.
   const MUDA_TODO_MES = [
-    [/\bparcelas?\b[\s:]*\(?\s*\d+(\s*(\/|de)\s*\d+)?\s*\)?/g, " "],
+    [/\bparc(elas?)?\b[\s:]*\(?\s*\d+(\s*(\/|de)\s*\d+)?\s*\)?/g, " "],
     [/\b\d{1,3}[ao]?\s+parcela\b/g, " "],
     [/\(\s*\d{1,3}\s*\/\s*\d{1,3}\s*\)/g, " "],
     [/(^|[^\d\/-])\d{1,2}([\/-])(0?[1-9]|1[0-2])\2(20)?\d\d(?![\d\/-])/g, "$1 "],
@@ -732,23 +732,23 @@
   function levaEdicoes(edicoes, antigas, novas, mapa) {
     const porN = ls => new Map(ls.map(l => [l.n, l.c]));
     const cel = (c, campo) => (mapa[campo] >= 0 ? inteiro(c[mapa[campo]]) : "");
-    const original = porN(antigas), corrigida = porN(aplica(antigas, mapa, edicoes).linhas), nova = porN(novas), campos = new Map();
-    for (const e of edicoes) if (e.campos) for (const n of e.linhas) campos.set(n, [...(campos.get(n) || []), ...Object.keys(e.campos)]);
+    const original = porN(antigas), corrigida = porN(aplica(antigas, mapa, edicoes).linhas), nova = porN(novas);
+    const mexidas = new Set(edicoes.flatMap(e => (e.campos ? e.linhas : [])));
     const data = c => { const d = mapa.data >= 0 && leData(c[mapa.data]); return d ? chaveData(d) : cel(c, "data"); };
     const valor = c => { const v = mapa.valor >= 0 ? leValor(c[mapa.valor]) : null; return v === null ? cel(c, "valor") : v; };
     const parecido = c => JSON.stringify(["fornecedor", ...EDITAVEIS].map(x => cel(c, x)));
     const grupos = ls => { const m = new Map(); for (const [n, c] of ls) m.set(parecido(c), [...(m.get(parecido(c)) || []), n]); return m; };
-    const antes = grupos(original), depois = grupos(nova);
-    const mesmo = (a, b) => {
+    const antes = grupos(original), jaCorrigidos = grupos(corrigida), depois = grupos(nova);
+    const mesmo = (a, b, gruposDeA) => {
       if (cel(a, "numero") !== cel(b, "numero") || parecido(a) !== parecido(b)) return false;
-      const la = antes.get(parecido(a)), lb = depois.get(parecido(b)), d = data(a) === data(b), v = valor(a) === valor(b);
+      const la = gruposDeA.get(parecido(a)), lb = depois.get(parecido(b)), d = data(a) === data(b), v = valor(a) === valor(b);
       return la.length === 1 && lb.length === 1 ? d || v : d && v && la.join() === lb.join();
     };
     const leva = new Set(), perdidas = [];
-    for (const [n, cs] of campos) {
+    for (const n of mexidas) {
       const a = original.get(n), b = nova.get(n);
-      if (a && b && cs.every(c => cel(b, c) === cel(corrigida.get(n), c))) continue;
-      if (a && b && mesmo(a, b)) leva.add(n);
+      if (a && b && mesmo(corrigida.get(n), b, jaCorrigidos)) continue;
+      if (a && b && mesmo(a, b, antes)) leva.add(n);
       else perdidas.push(n);
     }
     return {
@@ -998,11 +998,11 @@
 
   /**
    * Contas que podem estar erradas no TXT sem dar erro, porque existem no plano. A sequência aparece mesmo marcada
-   * como certa; o mesmo histórico em contas diferentes, só enquanto ninguém confirmou.
+   * como certa; o mesmo histórico em contas diferentes e a conta diferente da última vez, só enquanto ninguém confirmou.
    */
   function sequenciasNoTxt(res) {
     const marcadas = (res.aceitos || []).map(a => a.problema);
-    return [...res.problemas, ...marcadas].filter(p => p.tipo === "sequencia" || (p.tipo === "historico-contas" && !marcadas.includes(p))).map(p => {
+    return [...res.problemas, ...marcadas].filter(p => p.tipo === "sequencia" || (["historico-contas", "memoria"].includes(p.tipo) && !marcadas.includes(p))).map(p => {
       const porConta = new Map();
       for (const i of p.itens) porConta.set(i.conta, [...(porConta.get(i.conta) || []), i]);
       return {

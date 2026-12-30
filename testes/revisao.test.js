@@ -37,7 +37,7 @@ test("memória: o que muda todo mês sai da chave, código e loja ficam", () => 
   for (const [a, b] of [["Aluguel set/2026", "Aluguel out/2026"], ["Aluguel set 26", "Aluguel dez 26"], ["Curso - Parcela (3/6)", "Curso - Parcela (4/6)"],
     ["Curso parcela 3 de 6", "Curso parcela 4 de 6"], ["Conta 09/2026", "Conta 10/2026"], ["Conta de setembro de 2026", "Conta de outubro de 2026"], ["Frete NF 1234", "Frete NF 998"], ["Compra nota fiscal nº 1.234", "Compra nota fiscal nº 77"],
     ["NF 123", "NF 9"], ["NF 123, 124", "NF 130"], ["Fatura 8812", "Fatura 9001"], ["CTe 551", "CTe 552"], ["Curso 3ª parcela", "Curso 4ª parcela"], ["Aluguel set", "Aluguel out"],
-    ["Conta ref. 09.2026", "Conta ref. 10.2026"], ["Conta 05/09/2026", "Conta 05/10/26"], ["Curso (3/6)", "Curso (4/6)"]]) assert.ok(mesma(a, b), a);
+    ["Conta ref. 09.2026", "Conta ref. 10.2026"], ["Conta 05/09/2026", "Conta 05/10/26"], ["Curso (3/6)", "Curso (4/6)"], ["Curso parc 3/6", "Curso parc. 4/6"]]) assert.ok(mesma(a, b), a);
   for (const [a, b] of [["DARF 0561", "DARF 2089"], ["Aluguel loja 1", "Aluguel loja 2"], ["Papel", "Caneta"], ["DARF 0561-07", "DARF 2089-01"], ["DARF 0561/01", "DARF 2089/01"],
     ["Aluguel loja 1/2026", "Aluguel loja 2/2026"], ["Aluguel sala 10-12", "Aluguel sala 20-22"], ["NF 12", "Fatura 12"]]) assert.ok(!mesma(a, b), a);
 });
@@ -90,4 +90,19 @@ test("linha apagada: a correção não passa para um lançamento parecido", () =
   // único, mas data e valor mudaram: pode ser outro pagamento
   const um = [linha({}, 2)], e1 = [{ id: 1, linhas: [2], campos: { debito: "61" }, motivo: "" }];
   assert.deepEqual(R.levaEdicoes(e1, um, [linha({ 1: "09/09/2026", 4: "7,00" }, 2)], R.MODELO_DA_CASA).perdidas, [2]);
+});
+
+test("correção que ficou para trás é listada, mesmo se a linha nova já tem aquela conta", () => {
+  const antigas = [linha({ 6: "A" }, 2), linha({ 6: "B", 2: "61" }, 3)], ed = [{ id: 1, linhas: [3], campos: { debito: "60" }, motivo: "" }];
+  const novas = [linha({ 6: "Z" }, 2), linha({ 6: "A" }, 3), linha({ 6: "B", 2: "61" }, 4)];
+  assert.deepEqual(R.levaEdicoes(ed, antigas, novas, R.MODELO_DA_CASA).perdidas, [3]);
+  // a própria planilha corrigida, com o valor ajustado no Excel, não gera alarme
+  const f = R.levaEdicoes(ed, antigas, [antigas[0], linha({ 6: "B", 2: "60", 4: "99,00" }, 3)], R.MODELO_DA_CASA);
+  assert.deepEqual([f.perdidas, f.edicoes], [[], []]);
+});
+
+test("conta diferente da última vez em aberto pergunta antes do TXT; marcada como certa, não", () => {
+  const { memoria } = R.aprende(confere([{}]), new Map()), aberto = confere([{ 2: "61" }], memoria);
+  assert.equal(R.sequenciasNoTxt(aberto).length, 1);
+  assert.equal(R.sequenciasNoTxt(confere([{ 2: "61" }], memoria, [{ id: 1, certo: R.chaveAviso(aberto.problemas[0]) }])).length, 0);
 });

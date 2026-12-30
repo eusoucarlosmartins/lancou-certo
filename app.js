@@ -646,7 +646,7 @@
     estado.memoria = estado.exemplo ? new Map() : memoriaDe(empresa); // a mesma até a próxima conferência
     const antes = estado.exemplo ? null : leTrabalhos().get(estado.idTrabalho);
     estado.edicoes = antes ? antes.edicoes : levadas ? levadas.edicoes : [];
-    estado.gravado = semNumeros(estado.edicoes);
+    estado.gravado = antes ? semNumeros(antes.edicoes) : "[]"; // o que está salvo, não o que veio do arquivo anterior
     proximaEdicao = Math.max(proximaEdicao, estado.edicoes.length + 1);
     recalcula();
     const n = estado.edicoes.length;
@@ -656,7 +656,7 @@
       ? `Retomamos ${R.plural(n, "mudança que você fez", "mudanças que você fez")} nesta planilha, em ${dia(antes.quando)}. Para começar do zero, use Descartar tudo.`
       : `${R.plural(n, "mudança que você fez continua valendo", "mudanças que você fez continuam valendo")} neste arquivo.`);
     if (levadas && antes && levadas.de !== estado.idTrabalho && levadas.edicoes.length + levadas.perdidas.length) frases.push("As mudanças feitas no arquivo anterior não foram somadas a estas.");
-    else if (levadas && !antes && levadas.perdidas.length) frases.push(`Atenção: a correção de conta ou histórico não foi levada ${levadas.perdidas.length === 1 ? "na linha" : "nas linhas"} ${resume(levadas.perdidas)}, porque o lançamento mudou. Confira.`);
+    else if (levadas && !antes && levadas.perdidas.length) frases.push(`Atenção: não levamos a correção de conta ou histórico ${levadas.perdidas.length === 1 ? "da linha" : "das linhas"} ${resume(levadas.perdidas)} do arquivo anterior, porque o lançamento mudou ou há outros parecidos. Corrija de novo o que faltar.`);
     $("feito").hidden = !frases.length;
     $("feito").textContent = frases.join(" ");
     estado.filtro = "tudo";
@@ -941,8 +941,8 @@
 
   const confirmaDescarte = () => confirma("Descartar tudo o que você mudou nesta planilha? As mudanças salvas no navegador também serão apagadas. O que você já baixou continua no computador.", "Descartar tudo");
   $("descartar").addEventListener("click", async () => {
-    if (!(await confirmaDescarte()) || sincroniza()) return;
     const antes = estado.resultado;
+    if (!(await confirmaDescarte()) || sincroniza() || estado.resultado !== antes) return;
     estado.edicoes = [];
     redesenha("Mudanças descartadas.", antes);
   });
@@ -990,12 +990,14 @@
   const fraseForaDoMes = (ls, mes) => `${R.plural(ls.length, "lançamento", "lançamentos")} fora do fechamento de ${mes} (${ls.length === 1 ? "linha" : "linhas"} ${resume(ls)})`;
   $("baixar-txt").addEventListener("click", async () => {
     if (sincroniza()) return;
+    const visto = estado.resultado;
     const suspeitas = R.sequenciasNoTxt(estado.resultado), vazios = R.semHistoricoNoTxt(estado.resultado);
     const perguntas = suspeitas.map(s => `${s.titulo}. ${s.contas.join("; ")}.`);
     const { foraDoMes, mes } = estado.resultado;
     if (foraDoMes.length) perguntas.push(`${fraseForaDoMes(foraDoMes, mes)}.`);
     if (vazios.length) perguntas.push(`${fraseSemHistorico(vazios)}.`);
     if (perguntas.length && !(await confirma(`${perguntas.join(" ")} Confirmou com a contabilidade?`, "Baixar mesmo assim"))) return;
+    if (sincroniza() || estado.resultado !== visto) return; // mudou em outra aba com a pergunta aberta; a tela já avisou
     const { conteudo } = R.geraTxt(estado.resultado);
     if (conteudo !== null) baixa(semExtensao(estado.arquivo) + ".txt", conteudo, "text/plain");
   });

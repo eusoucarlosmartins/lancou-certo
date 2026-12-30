@@ -23,7 +23,7 @@ Atualizado em: 30/12/2026
 - O arquivo original nunca muda. A página sugere, e quem troca é a pessoa.
 - Data ou valor que pode ser lido de dois jeitos é erro, nunca adivinhado.
 - TXT só sai sem erros. O que ainda é duvidoso pede confirmação antes de baixar.
-- No navegador ficam planos de contas, colunas, correções e contas lembradas. Valores nunca; fornecedor, só em código.
+- No navegador ficam planos de contas, colunas, correções e contas lembradas. A página não grava valores, e guarda fornecedor só em código. O nome do arquivo e o que a pessoa digita em histórico e motivo ficam em texto.
 - Texto da tela: português simples, dizendo o que fazer.
 
 ## Decisões

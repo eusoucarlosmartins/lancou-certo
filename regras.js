@@ -423,16 +423,21 @@
    * "DARF 0561" e "DARF 2089", ou "loja 1" e "loja 2", são coisas diferentes.
    */
   const VERSAO_MEMORIA = "2:";
+  // Só sai o que tem cara de data, parcela ou número de documento. Na dúvida o número fica: perder uma comparação
+  // é melhor que confundir duas despesas. Pares: expressão e o que fica no lugar.
   const MUDA_TODO_MES = [
-    /\bparcelas?\b[\s:]*\(?\s*\d+(\s*(\/|de)\s*\d+)?\s*\)?/g,
-    /\b\d{1,4}([\/-]\d{1,4}){1,2}\b/g,
-    /\b(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)[\s\/-]*(20)?\d\d\b/g,
-    /\b(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\b([\s\/-]*(de\s+)?(20)?\d\d\b)?/g,
-    /\b(nfs?-?e?|notas?( fiscal| fiscais)?|pedido|boleto|fatura|recibo|doc|documento)\b[\s:#-]*((no|nr|num|numero)\b[\s:#-]*)?\d+\b/g
+    [/\bparcelas?\b[\s:]*\(?\s*\d+(\s*(\/|de)\s*\d+)?\s*\)?/g, " "],
+    [/\b\d{1,3}[ao]?\s+parcela\b/g, " "],
+    [/\(\s*\d{1,3}\s*\/\s*\d{1,3}\s*\)/g, " "],
+    [/(^|[^\d\/-])\d{1,2}([\/-])(0?[1-9]|1[0-2])\2(20)?\d\d(?![\d\/-])/g, "$1 "],
+    [/(^|[^\d\/-])(0[1-9]|1[0-2])([\/-]?20[2-9]\d|\/2\d)(?![\d\/-])/g, "$1 "],
+    [/\b(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)([\s\/-]*(20)?2\d\b|$)/g, " "],
+    [/\b(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\b([\s\/-]*(de\s+)?(20)?2\d\b)?/g, " "],
+    [/\b(nfs?-?e?|cte|notas?( fiscal| fiscais)?|pedido|boleto|fatura|recibo|doc|documento)\b[\s:#-]*((no|nr|num|numero)\b[\s:#-]*)?\d+(\s*(\/|-|\be\b|\s)\s*\d+)*\b/g, "$1 "]
   ];
   function chaveMemoria(r) {
     const forn = chave(r.fornLimpo);
-    const hist = MUDA_TODO_MES.reduce((s, re) => s.replace(re, " "), chave(r.histLimpo)).replace(/[^a-z0-9]+/g, " ").trim();
+    const hist = MUDA_TODO_MES.reduce((s, [re, fica]) => s.replace(re, fica), chave(r.histLimpo)).replace(/[^a-z0-9]+/g, " ").trim();
     return temTexto(forn) && hist && r.chaveHist ? VERSAO_MEMORIA + hash(forn + "\u0001" + hist) : "";
   }
 
@@ -718,20 +723,32 @@
   const idFolha = aba => hash(JSON.stringify([aba.original, aba.linhas]));
 
   /**
-   * Leva as correções para uma versão nova do arquivo. Só vale na linha que ainda é o mesmo lançamento
-   * (número, fornecedor, contas e histórico iguais). Se o arquivo novo já traz a correção, não há o que levar.
-   * perdidas: linhas em que a correção não serve mais.
+   * Leva as correções para uma versão nova do arquivo, só quando não há dúvida de que a linha é o mesmo lançamento:
+   * número, fornecedor, contas e histórico iguais, e data ou valor também. Se outros lançamentos têm o mesmo
+   * fornecedor, contas e histórico, uma linha apagada faria um passar por outro; então a data e o valor precisam ser
+   * iguais e o grupo precisa ocupar as mesmas linhas. Se o arquivo novo já traz a correção, não há o que levar.
+   * perdidas: linhas do arquivo anterior em que a correção não foi levada.
    */
   function levaEdicoes(edicoes, antigas, novas, mapa) {
     const porN = ls => new Map(ls.map(l => [l.n, l.c]));
     const cel = (c, campo) => (mapa[campo] >= 0 ? inteiro(c[mapa[campo]]) : "");
     const original = porN(antigas), corrigida = porN(aplica(antigas, mapa, edicoes).linhas), nova = porN(novas), campos = new Map();
     for (const e of edicoes) if (e.campos) for (const n of e.linhas) campos.set(n, [...(campos.get(n) || []), ...Object.keys(e.campos)]);
+    const data = c => { const d = mapa.data >= 0 && leData(c[mapa.data]); return d ? chaveData(d) : cel(c, "data"); };
+    const valor = c => { const v = mapa.valor >= 0 ? leValor(c[mapa.valor]) : null; return v === null ? cel(c, "valor") : v; };
+    const parecido = c => JSON.stringify(["fornecedor", ...EDITAVEIS].map(x => cel(c, x)));
+    const grupos = ls => { const m = new Map(); for (const [n, c] of ls) m.set(parecido(c), [...(m.get(parecido(c)) || []), n]); return m; };
+    const antes = grupos(original), depois = grupos(nova);
+    const mesmo = (a, b) => {
+      if (cel(a, "numero") !== cel(b, "numero") || parecido(a) !== parecido(b)) return false;
+      const la = antes.get(parecido(a)), lb = depois.get(parecido(b)), d = data(a) === data(b), v = valor(a) === valor(b);
+      return la.length === 1 && lb.length === 1 ? d || v : d && v && la.join() === lb.join();
+    };
     const leva = new Set(), perdidas = [];
     for (const [n, cs] of campos) {
       const a = original.get(n), b = nova.get(n);
       if (a && b && cs.every(c => cel(b, c) === cel(corrigida.get(n), c))) continue;
-      if (a && b && ["numero", "fornecedor", ...EDITAVEIS].every(c => cel(a, c) === cel(b, c))) leva.add(n);
+      if (a && b && mesmo(a, b)) leva.add(n);
       else perdidas.push(n);
     }
     return {

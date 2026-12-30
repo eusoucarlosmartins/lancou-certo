@@ -689,7 +689,9 @@
     proximaEdicao = Math.max(proximaEdicao, estado.edicoes.length + 1);
     recalcula();
     const n = estado.edicoes.length, m = estado.docs.size;
-    if ((n || m) && (!antes || antes.mes !== estado.mes)) { guardaTrabalho(); travaPassos(); }
+    // A coluna de CNPJ não muda o trabalho salvo, mas a escolha precisa ficar nele: é ele que vale ao reabrir
+    const trocouCnpj = antes && antes.mapa && antes.mapa.colunas.cnpjCpf !== estado.mapa.cnpjCpf;
+    if ((n || m) && (!antes || antes.mes !== estado.mes || trocouCnpj)) { guardaTrabalho(); travaPassos(); }
     const frases = [];
     if (n) frases.push(antes
       ? `Retomamos ${R.plural(n, "mudança que você fez", "mudanças que você fez")} nesta planilha, em ${dia(antes.quando)}. Para começar do zero, use Descartar tudo.`
@@ -998,6 +1000,7 @@
         const de = [...new Set(ms.map(m => m.antes || "vazio"))];
         partes.push(`${nome}: de ${resume(de)} para ${`${ms[0].depois} ${ms[0].depoisNome}`.trim()} (${ms.length === 1 ? "linha" : "linhas"} ${resume(ms.map(m => m.linha))})`);
       }
+      if (!partes.length) partes.push("Marcado como certo: CNPJ ou CPF que não confere, com essa coluna desligada");
       const texto = partes.join(". ") + "." + (e.motivo ? ` Motivo: ${e.motivo}` : "");
       itens.push(el("li", {}, el("span", { textContent: texto }), botao("Desfazer", () => desfaz(e.id), `Desfazer: ${texto}`)));
     }

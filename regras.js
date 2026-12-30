@@ -130,13 +130,15 @@
    * célula sem número, e motivo vazio é número que fecha. O motivo não repete o número, porque CPF é dado pessoal.
    */
   function leCnpjCpf(v) {
-    const escrito = inteiro(v);
+    // Texto copiado de site traz marcas invisíveis; "11222333000181.0" é número que outro programa exportou
+    const escrito = inteiro(v).replace(/\p{Cf}/gu, "").trim().replace(/^(\d+)\.0$/, "$1");
     if (erroExcel(v)) return { codigo: escrito, motivo: `A célula tem erro do Excel: ${escrito}` };
-    const codigo = escrito.normalize("NFKC").toUpperCase().replace(/^(CNPJ|CPF)(\s*\/\s*(CNPJ|CPF))?(?![0-9A-Z])[\s:]*/, "").replace(/[\s.\/\-\u2010-\u2015]/g, "");
+    const codigo = escrito.normalize("NFKC").toUpperCase().replace(/^(CNPJ|CPF)(\s*\/\s*(CNPJ|CPF))?(?![0-9A-Z])[\s:]*(N[O°]?[.:]?\s+)?/, "").replace(/[\s.\/\-\u2010-\u2015\u2212]/g, "");
     if (!codigo || cpfCerto(codigo) || cnpjCerto(codigo)) return { codigo, motivo: "" };
     // O Excel tira os zeros do começo quando a célula é número
-    if (/^\d{1,13}$/.test(escrito) && (cpfCerto(codigo.padStart(11, "0")) || cnpjCerto(codigo.padStart(14, "0")))) return { codigo, motivo: "" };
-    const n = codigo.length;
+    const n = codigo.length, cheio = codigo.padStart(14, "0");
+    // De 7 a 11 algarismos, um CPF errado poderia fechar por acaso como CNPJ; por isso a filial precisa começar com 00
+    if (/^\d{1,13}$/.test(escrito) && (cpfCerto(codigo.padStart(11, "0")) || (cnpjCerto(cheio) && (n < 7 || n > 11 || cheio.startsWith("00", 8))))) return { codigo, motivo: "" };
     return { codigo, motivo: /^\d+([.,]\d+)?E\+?\d+$/i.test(escrito) ? "O Excel abreviou o número. Formate a célula como texto e digite de novo"
       : codigo.includes("*") ? "Está incompleto, com asteriscos"
       : !/\d/.test(codigo) ? "Não tem número"
@@ -726,7 +728,7 @@
     const ressalvas = [];
     if (naoConferidos(mapa)) ressalvas.push(naoConferidos(mapa));
     if (contas.length && !contas.some(c => c.totalizadora)) ressalvas.push(SEM_TOTALIZADORAS);
-    if (semCnpjCpf) ressalvas.push(`Não conferimos o CNPJ ou CPF de ${plural(semCnpjCpf, "lançamento, porque a célula está vazia", "lançamentos, porque a célula está vazia")}.`);
+    if (semCnpjCpf) ressalvas.push(`Não conferimos o CNPJ ou CPF de ${plural(semCnpjCpf, "lançamento: célula vazia ou só com traço", "lançamentos: célula vazia ou só com traço")}.`);
     if (soltas) ressalvas.push(`${plural(soltas, "linha sem data, conta e fornecedor não foi contada", "linhas sem data, conta e fornecedor não foram contadas")} como lançamento.`);
     return {
       soltas, ressalvas, reconhecidos, mes: nomeMes, foraDoMes: foraDoMes.map(r => r.linha),
@@ -773,8 +775,9 @@
    */
   const EDITAVEIS = ["debito", "credito", "historico"];
 
+  const DE_CNPJ = "cnpj:"; // para reconhecer o aviso aceito mesmo com a coluna desligada
   /** Se algum lançamento ou conta do aviso mudar, a chave muda e o aviso volta. É um código, para não salvar nomes nem valores. */
-  const chaveAviso = p => hash(JSON.stringify([p.tipo, p.titulo, p.itens.map(i => [i.linha, i.data, i.fornecedor, i.valor, i.conta, i.historico, ...(i.codigo ? [i.codigo] : [])])]));
+  const chaveAviso = p => (p.tipo === "cnpjCpf" ? DE_CNPJ : "") + hash(JSON.stringify([p.tipo, p.titulo, p.itens.map(i => [i.linha, i.data, i.fornecedor, i.valor, i.conta, i.historico, ...(i.codigo ? [i.codigo] : [])])]));
 
   /**
    * Reconhece a mesma planilha pelo conteúdo e pelas colunas escolhidas, não pelo nome do arquivo. CNPJ ou CPF fica
@@ -878,7 +881,8 @@
         data: !r ? "" : r.data ? texto(r.data) : r.dataTexto, valor: !r ? "" : r.centavos === null ? r.valorTexto : formataReais(r.centavos) };
     });
     const valem = new Set([...res.mudancas.map(m => m.id), ...res.aceitos.map(a => a.id)]);
-    res.edicoes = edicoes.filter(e => valem.has(e.id));
+    const guardado = e => e.certo && e.certo.startsWith(DE_CNPJ) && !(mapa.cnpjCpf >= 0);
+    res.edicoes = edicoes.filter(e => valem.has(e.id) || guardado(e));
     return res;
   }
 

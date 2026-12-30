@@ -52,7 +52,7 @@ Atualizado em: 30/12/2026
 - A memória pode juntar números que parecem data, como "Contrato 10/25" e "Contrato 11/26".
 - Extrato: compara só valor e data, não o nome; conta repetida no mesmo OFX é comparada uma por vez; ainda não testado com arquivo real de banco.
 - TXT baixado: a página só lembra do último. Ao voltar a uma planilha já baixada, não mostra que o TXT dela já foi baixado; ao trocar o mês e reenviar com outro nome, deixa de dizer "não use".
-- CNPJ e CPF: só a conta dos dígitos, sem consulta. Número sem os zeros do começo é aceito se fechar com eles; com isso, cerca de 1 em 100 números cortados pode passar. Lê uma coluna só.
+- CNPJ e CPF: só a conta dos dígitos, sem consulta. Número sem os zeros do começo é aceito se fechar com eles; com isso, cerca de 1 em 100 números cortados pode passar. CNPJ sem três ou mais zeros do começo e de filial 100 em diante é apontado; com pontuação ou zeros, não. Lê uma coluna só.
 - Resumo: só reconhece o último TXT baixado, e só até recarregar, trocar de empresa ou abrir o exemplo.
 - Não testado: Firefox, Safari, celular físico e importação em sistema contábil.
 
@@ -71,3 +71,4 @@ Atualizado em: 30/12/2026
 | 30/12/2026 | Documentos e resumo do fechamento, 1ª rodada | 7,2 (reprovado) | 1 agente, cerca de 4 min |
 | 30/12/2026 | Documentos e resumo do fechamento, 2ª rodada, commit 4124e2c | 8,5 (aprovado) | mesmo agente |
 | 30/12/2026 | Documentos e resumo do fechamento, conferência final, commit c975c6d | 8,7 (aprovado) | mesmo agente |
+| 30/12/2026 | Validação de CNPJ e CPF, 1ª rodada, commit e243bee | 7,4 (reprovado) | 1 agente, cerca de 3 min |

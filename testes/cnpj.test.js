@@ -21,6 +21,26 @@ test("aceita número que perdeu os zeros do começo no Excel, mas não com pontu
   assert.notEqual(motivo("12.345.678-90"), "");
 });
 
+test("ignora marca invisível, sinal de menos, rótulo e .0", () => {
+  for (const v of [CNPJ + "\u200b", "\u202a" + CNPJ + "\u202c", "11.222.333/0001\u221281", "CNPJ nº " + CNPJ, "CPF n. " + CPF, "11222333000181.0"]) assert.equal(motivo(v), "", JSON.stringify(v));
+});
+
+test("CPF completo com erro não passa como CNPJ sem zeros", () => {
+  for (const v of ["12345673909", "11144477705", 12345673909]) assert.match(motivo(v), /dígitos não combinam/);
+  assert.equal(motivo("191"), ""); // CNPJ de raiz zero, sem os zeros
+  let passou = 0;
+  for (let i = 0; i < 20000; i++) if (!motivo(String(20000000000 + i * 3999983))) passou++;
+  assert.ok(passou < 20000 * 0.012, String(passou)); // só os que são CPF de verdade, 1 em 100
+});
+
+test("aviso aceito fica guardado com a coluna desligada", () => {
+  const certo = [{ id: 1, certo: R.chaveAviso(confere(["123.456.789-08"]).problemas[0]) }];
+  const sem = confere(["123.456.789-08"], R.MODELO_DA_CASA, certo);
+  assert.deepEqual([sem.edicoes, sem.aceitos], [certo, []]);
+  assert.equal(confere(["123.456.789-08"], mapa, sem.edicoes).avisos, 0);
+  assert.deepEqual(confere([CPF], mapa, certo).edicoes, []);
+});
+
 test("aponta cada tipo de engano, sem repetir o número", () => {
   for (const [v, re] of [["123.456.789-08", /dígitos não combinam/], ["11.222.333/0001-18", /dígitos não combinam/], ["12.ABC.345/01DE-53", /dígitos não combinam/],
     ["11.222.333/0001-8", /Tem 13 caracteres/], ["111.111.111-11", /repetido/], ["00000000000000", /repetido/], [0, /Tem 1 caractere,/], ["***.456.789-**", /asteriscos/],
@@ -40,7 +60,7 @@ test("é aviso, não trava nem muda o TXT; célula vazia vira ressalva", () => {
   const r = confere([CNPJ, "123.456.789-08", "", "#N/D"]), sem = confere([CNPJ, "123.456.789-08", "", "#N/D"], R.MODELO_DA_CASA);
   assert.equal(r.erros, 0);
   assert.deepEqual(r.problemas.map(p => [p.tipo, p.nivel, p.itens.map(i => i.linha)]), [["cnpjCpf", "aviso", [3, 5]]]);
-  assert.match(r.ressalvas.join(), /CNPJ ou CPF de 1 lançamento,/);
+  assert.match(r.ressalvas.join(), /CNPJ ou CPF de 1 lançamento:/);
   assert.deepEqual(R.geraTxt(r), R.geraTxt(sem));
   assert.deepEqual([sem.avisos, sem.ressalvas], [0, []]);
   const csv = R.relatorioCsv(r, "E", "a.csv");

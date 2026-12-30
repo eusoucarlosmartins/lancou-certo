@@ -51,7 +51,7 @@ Atualizado em: 30/12/2026
 - A memória pode juntar números que parecem data, como "Contrato 10/25" e "Contrato 11/26".
 - Extrato: compara só valor e data, não o nome; conta repetida no mesmo OFX é comparada uma por vez; ainda não testado com arquivo real de banco.
 - TXT baixado: a página só lembra do último. Ao voltar a uma planilha já baixada, diz que o TXT dela não foi baixado; ao trocar o mês e reenviar com outro nome, deixa de dizer "não use".
-- Resumo: só sabe do TXT baixado desde que a página foi aberta.
+- Resumo: só reconhece o último TXT baixado, e só até recarregar, trocar de empresa ou abrir o exemplo.
 - Não testado: Firefox, Safari, celular físico e importação em sistema contábil.
 
 ## Revisões e custo
@@ -66,3 +66,4 @@ Atualizado em: 30/12/2026
 | 30/12/2026 | Visual novo e pacote de uso, 1ª rodada | 7,4 (reprovado) | 1 agente, cerca de 3 min |
 | 30/12/2026 | Visual novo e pacote de uso, 2ª rodada | 7,8 (reprovado) | mesmo agente, cerca de 3 min |
 | 30/12/2026 | Visual novo e pacote de uso, 3ª rodada, commit 21aeb97 | 8,4 (aprovado) | mesmo agente |
+| 30/12/2026 | Documentos e resumo do fechamento, 1ª rodada | 7,2 (reprovado) | 1 agente, cerca de 4 min |

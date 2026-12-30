@@ -41,25 +41,30 @@
       const conta = chave => { const m = new Map(); for (const l of linhas) m.set(chave(l.c), [...(m.get(chave(l.c)) || []), l.n]); return m; };
       return { porN: new Map(linhas.map(l => [l.n, l.c])), iguais: conta(tudo), parecidos: conta(base) };
     };
-    const nova = versao(novas), antes = [versao(R.aplica(antigas, mapa, edicoes).linhas), versao(antigas)];
-    const destino = n => {
-      for (const v of antes) {
-        const c = v.porN.get(n);
-        if (!c) continue;
-        const la = v.iguais.get(tudo(c)), lb = nova.iguais.get(tudo(c)) || [];
-        if (la.length === 1 && lb.length === 1) return lb[0];
-        if (lb.length && la.join() === lb.join()) return n; // repetidos, todos nas mesmas linhas
-        const b = nova.porN.get(n);
-        if (!lb.length && b && base(b) === base(c) && (data(b) === data(c) || valor(b) === valor(c)) &&
-          v.parecidos.get(base(c)).length === 1 && nova.parecidos.get(base(b)).length === 1) return n;
-      }
-      return 0;
+    const nova = versao(novas);
+    const destino = (v, n) => {
+      const c = v.porN.get(n);
+      if (!c) return 0;
+      const la = v.iguais.get(tudo(c)), lb = nova.iguais.get(tudo(c)) || [];
+      if (la.length === 1 && lb.length === 1) return lb[0];
+      if (lb.length) return la.join() === lb.join() ? n : 0; // repetidos, só se todos continuam nas mesmas linhas
+      const b = nova.porN.get(n);
+      return b && base(b) === base(c) && (data(b) === data(c) || valor(b) === valor(c)) &&
+        v.parecidos.get(base(c)).length === 1 && nova.parecidos.get(base(b)).length === 1 ? n : 0;
     };
-    const levados = new Map(), perdidos = [], donos = new Map();
-    for (const n of docs.keys()) { const d = destino(n); donos.set(d, [...(donos.get(d) || []), n]); }
-    for (const [d, ns] of donos) {
-      if (d && ns.length === 1) levados.set(d, docs.get(ns[0]));
-      else perdidos.push(...ns);
+    // Uma correção pode deixar um lançamento igual ao que outro era. Por isso o destino precisa ser um só nas duas
+    // versões, e nenhum outro lançamento, marcado ou não, pode apontar para a mesma linha
+    const versoes = [versao(antigas), versao(R.aplica(antigas, mapa, edicoes).linhas)], destinos = new Map(), donos = new Map();
+    for (const { n } of antigas) {
+      const ds = new Set(versoes.map(v => destino(v, n)).filter(Boolean));
+      destinos.set(n, ds);
+      for (const d of ds) donos.set(d, (donos.get(d) || 0) + 1);
+    }
+    const levados = new Map(), perdidos = [];
+    for (const [n, tipo] of docs) {
+      const [d, outro] = destinos.get(n) || [];
+      if (d && !outro && donos.get(d) === 1) levados.set(d, tipo);
+      else perdidos.push(n);
     }
     return { docs: levados, docsPerdidos: perdidos.sort((a, b) => a - b) };
   }
@@ -84,7 +89,7 @@
   const lista = ps => ps.map(p => p.titulo + linhasDe(p)).join("; ") + ".";
 
   /**
-   * d: { res, docs, contas, empresa, arquivo, aba, dia, txt: nome do TXT igual ao atual ou "", extrato: { arquivo, comparacao } ou null }.
+   * d: { res, docs, contas, empresa, arquivo, aba, dia, txt: nome do TXT igual ao atual ou "", extrato: { arquivo, cartoes, comparacao } ou null }.
    * Devolve [rótulo, texto]: é o que aparece na tela e na primeira aba do arquivo.
    */
   function resumo(d) {
@@ -110,9 +115,10 @@
     const f = d.extrato && d.extrato.comparacao;
     poe("Extrato do banco", !d.extrato ? "Não foi comparado." : !f ? `${d.extrato.arquivo}: escolhido, mas não comparado, porque falta indicar a conta.`
       : [`${d.extrato.arquivo}: ${f.conferem} de ${R.plural(f.pagamentos, "pagamento comparado confere", "pagamentos comparados conferem")} em valor e data.`,
-        f.grupos.length ? `Para ver: ${f.grupos.map(g => g.titulo).join("; ")}.` : "", ...f.alertas].filter(Boolean).join(" "));
+        f.grupos.length ? `Para ver: ${f.grupos.map(g => g.titulo).join("; ")}.` : "", ...f.alertas, ...f.notas,
+        d.extrato.cartoes ? "A parte de cartão ou investimento do arquivo não foi lida." : ""].filter(Boolean).join(" "));
     poe("Arquivo TXT", d.txt ? `${d.txt}, com ${lancamentos(res.quantidade)}, somando ${reais(res.total)}.`
-      : res.erros || res.faltaParaTxt.length || !res.quantidade ? "Ainda não liberado: há pendências para resolver." : "Nenhum TXT desta versão foi baixado desde que a página foi aberta.");
+      : res.erros || res.faltaParaTxt.length || !res.quantidade ? "Ainda não liberado: há pendências para resolver." : "A página não tem registro de TXT baixado desta versão.");
     return linhas;
   }
 

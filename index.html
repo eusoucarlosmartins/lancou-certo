@@ -36,7 +36,7 @@
     <button type="button" id="sair-exemplo" class="botao">Sair do exemplo</button>
   </div>
 
-  <p id="em-correcao" class="nota nota-aviso" hidden><strong>Este navegador não deixou salvar as mudanças desta planilha.</strong> Para trocar de plano, planilha ou colunas, baixe o que precisa e use <strong>Descartar tudo</strong>, no resultado.</p>
+  <p id="em-correcao" class="nota nota-aviso" hidden><strong>Este navegador não deixou salvar as mudanças desta planilha.</strong> Para trocar de plano, planilha ou colunas, baixe o que precisa e use <strong>Conferir outra planilha</strong>, no resultado.</p>
 
   <section id="passo-plano" class="passo" aria-labelledby="t-plano">
     <h2 id="t-plano"><span class="numero" aria-hidden="true">1</span>Plano de contas</h2>
@@ -231,6 +231,7 @@
         <div class="campo"><label for="doc-grupo" id="rotulo-grupo"></label><select id="doc-grupo"></select></div>
         <button type="button" id="aplicar-grupo" class="botao">Marcar todos estes</button>
       </div>
+      <p id="erro-grupo" class="erro-campo" role="alert"></p>
       <div class="faixa" id="feito-docs" hidden><p id="texto-docs" role="status"></p><button type="button" id="desfaz-docs" class="botao">Desfazer</button></div>
       <p class="apoio" id="onde-docs"></p>
       <div class="painel" id="bloco-resumo">

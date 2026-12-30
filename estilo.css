@@ -235,6 +235,10 @@ dialog.largo { scroll-padding-bottom: 88px; width: min(720px, calc(100vw - 32px)
   #problemas td:nth-child(8):not(.acao)::before, #passo-extrato td:nth-child(5)::before { content: "Detalhe: "; color: var(--apoio); }
   #problemas td.acao { padding-top: 8px; }
   td.acao .botao { width: 100%; }
+}
+
+/* O campo a preencher fica na última coluna: em tela média ela sairia da vista */
+@media screen and (max-width: 900px) {
   #lista-docs .rolagem { overflow: visible; }
   #lista-docs table, #lista-docs tbody { display: block; }
   #lista-docs thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

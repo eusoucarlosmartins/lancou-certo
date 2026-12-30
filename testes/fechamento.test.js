@@ -27,7 +27,7 @@ test("resumo não aprova, conta os não marcados e soma por documento", () => {
   assert.equal(campo(d, "Documento: Falta documento"), "1 lançamento, R$ 30,00");
   assert.equal(campo(d, "Documento não marcado"), "1 lançamento, R$ 40,00");
   assert.equal(campo(d, "Extrato do banco"), "Não foi comparado.");
-  assert.match(campo(d, "Arquivo TXT"), /Nenhum TXT desta versão/);
+  assert.match(campo(d, "Arquivo TXT"), /não tem registro de TXT/);
 });
 
 test("resumo mostra erro, aviso aceito, mudança e valor que não dá para ler", () => {
@@ -96,4 +96,22 @@ test("arquivo novo: lançamentos iguais só levam a marca se continuam nas mesma
   const igual = n => ({ n, c: l(2).c });
   assert.deepEqual(leva({ 2: "nota", 3: "falta" }, [igual(2), igual(3)], [igual(2), igual(3)]), [{ 2: "nota", 3: "falta" }, []]);
   assert.deepEqual(leva({ 2: "nota", 3: "falta" }, [igual(2), igual(3)], [igual(2)]), [{}, [2, 3]]);
+});
+
+test("arquivo novo: correção que deixa um lançamento igual ao outro não troca as marcas", () => {
+  const x = (n, conta, muda) => ({ n, c: l(2, { 0: "", 2: conta, ...muda }).c });
+  const ed = (n, conta, id) => ({ id, linhas: [n], campos: { debito: conta }, motivo: "" });
+  const trocadas = [x(2, "60"), x(3, "61")], eds = [ed(2, "61", 1), ed(3, "60", 2)];
+  assert.deepEqual(leva({ 2: "nota", 3: "falta" }, trocadas, trocadas, eds), [{}, [2, 3]]);
+  const escada = [x(2, "60"), x(3, "61")], sobe = [ed(2, "61", 1), ed(3, "62", 2)];
+  assert.deepEqual(leva({ 2: "nota" }, escada, escada, sobe), [{}, [2]]);
+  // O próprio lançamento saiu ou mudou por inteiro: a marca não pode cair no vizinho que ficou igual a ele
+  assert.deepEqual(leva({ 2: "nota" }, escada, [x(3, "61")], sobe), [{}, [2]]);
+  assert.deepEqual(leva({ 2: "nota" }, escada, [x(2, "60", { 1: "09/09/2026", 4: "7,00" }), x(3, "61")], sobe), [{}, [2]]);
+});
+
+test("resumo do extrato diz também o que ficou de fora", () => {
+  const comparacao = { conferem: 1, pagamentos: 1, grupos: [], alertas: [], notas: ["2 lançamentos de outras contas não entraram na comparação."] };
+  const t = campo(dados([l(2)], {}, [], { extrato: { arquivo: "x.ofx", cartoes: 1, comparacao } }), "Extrato do banco");
+  assert.match(t, /outras contas não entraram.*cartão ou investimento/);
 });

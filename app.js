@@ -128,6 +128,8 @@
   // ---------- Mudanças salvas (só as correções; a planilha nunca é gravada) ----------
 
   const CHAVE_TRABALHOS = CHAVE + ":mudancas", DIAS_GUARDADOS = 90;
+  // Em chave própria: a versão anterior da página, se ainda aberta, regrava a outra e apagaria as marcações
+  const CHAVE_DOCS = CHAVE + ":documentos";
 
   /** Devolve null se não há nada ou se não dá para ler; no início, avisaDanificados conta qual dos dois. */
   function leSalvo(chave) {
@@ -141,17 +143,19 @@
       const d = leSalvo(chave);
       return Boolean(bruto) && (!d || typeof d !== "object");
     };
-    const quais = [ruim(CHAVE_TRABALHOS) ? "as correções salvas" : "", ruim(CHAVE_MEMORIA) ? "as contas lembradas" : ""].filter(Boolean);
-    if (quais.length) recado(`Não foi possível ler ${quais.join(" e ")} neste navegador, porque os dados estão danificados. ` +
+    const quais = [ruim(CHAVE_TRABALHOS) ? "as correções salvas" : "", ruim(CHAVE_DOCS) ? "as marcações de documento" : "", ruim(CHAVE_MEMORIA) ? "as contas lembradas" : ""].filter(Boolean);
+    if (quais.length) recado(`Não foi possível ler ${quais.join(", ")} neste navegador, porque os dados estão danificados. ` +
       "Confira a planilha desde o começo. Se você tem uma cópia de segurança, ela traz as contas lembradas.", "erro");
   }
 
   function leTrabalhos() {
-    const d = leSalvo(CHAVE_TRABALHOS);
     const limite = Date.now() - DIAS_GUARDADOS * 86400000, trabalhos = new Map();
-    for (const [id, t] of Object.entries(d && typeof d === "object" ? d : {})) {
+    const entradas = chave => { const d = leSalvo(chave); return Object.entries(d && typeof d === "object" ? d : {}); };
+    for (const [id, t] of [...entradas(CHAVE_TRABALHOS), ...entradas(CHAVE_DOCS)]) {
       if (!t || typeof t.empresa !== "string" || typeof t.arquivo !== "string" || !(t.quando > limite)) continue;
-      const edicoes = R.validaEdicoes(t.edicoes), docs = F.validaDocs(t.docs);
+      const outro = trabalhos.get(id); // as correções já lidas deste mesmo trabalho
+      const edicoes = outro ? outro.edicoes : R.validaEdicoes(t.edicoes), docs = F.validaDocs(t.docs);
+      if (outro && outro.quando > t.quando) { outro.docs = docs; continue; }
       if (edicoes.length || docs.size) trabalhos.set(id, { empresa: t.empresa, arquivo: t.arquivo, quando: t.quando, mes: typeof t.mes === "string" ? t.mes : "", edicoes, docs,
         folha: typeof t.folha === "string" ? t.folha : "", mapa: mapaSalvo(t.mapa) });
     }
@@ -162,10 +166,13 @@
   function alteraTrabalhos(muda) {
     const t = leTrabalhos();
     muda(t);
-    const texto = JSON.stringify(Object.fromEntries([...t].map(([id, x]) => [id, { ...x, docs: F.docsParaJson(x.docs) }])));
+    const grava = (chave, itens) => {
+      if (itens.length) window.localStorage.setItem(chave, JSON.stringify(Object.fromEntries(itens)));
+      else window.localStorage.removeItem(chave);
+    };
     try {
-      if (t.size) window.localStorage.setItem(CHAVE_TRABALHOS, texto);
-      else window.localStorage.removeItem(CHAVE_TRABALHOS);
+      grava(CHAVE_TRABALHOS, [...t].filter(([, x]) => x.edicoes.length).map(([id, { docs, ...x }]) => [id, x]));
+      grava(CHAVE_DOCS, [...t].filter(([, x]) => x.docs.size).map(([id, { edicoes, ...x }]) => [id, { ...x, docs: F.docsParaJson(x.docs) }]));
       return true;
     } catch (e) {
       return false;
@@ -275,7 +282,7 @@
     return true;
   }
   window.addEventListener("storage", ev => {
-    if (ev.key !== CHAVE_TRABALHOS && ev.key !== null) return;
+    if (![CHAVE_TRABALHOS, CHAVE_DOCS, null].includes(ev.key)) return;
     sincroniza();
     desenhaTrabalhos();
   });
@@ -729,19 +736,24 @@
       i.addEventListener("change", () => { estado.filtro = v; desenhaProblemas(); });
       return el("label", {}, i, t);
     }));
-    $("corrigida").hidden = estado.exemplo || !r.problemas.length || naoSalvo();
     $("texto-corrigida").textContent = r.mudancas.length
       ? "Falta corrigir data, valor ou fornecedor? Baixe a planilha corrigida, ajuste nela no Excel, salve e escolha esse arquivo aqui."
       : "Conta e histórico você corrige aqui mesmo. Data, valor e fornecedor, corrija no Excel, salve e escolha o arquivo de novo.";
-    $("onde-salva").textContent = estado.exemplo ? "No exemplo, nada fica salvo."
-      : estado.salvo ? `Suas mudanças ficam salvas só neste navegador, por ${DIAS_GUARDADOS} dias. Para continuar depois, escolha o mesmo arquivo.`
-      : "Este navegador não deixou salvar as mudanças: baixe os arquivos antes de fechar a página.";
+    desenhaOndeSalva();
     desenhaMudancas();
     desenhaProblemas();
     desenhaExtrato();
     desenhaTxt();
     desenhaLembrar();
     desenhaDocs();
+  }
+
+  /** O que muda na tela quando gravar deixa de funcionar ou volta. */
+  function desenhaOndeSalva() {
+    $("corrigida").hidden = estado.exemplo || !estado.resultado.problemas.length || naoSalvo();
+    $("onde-salva").textContent = estado.exemplo ? "No exemplo, nada fica salvo."
+      : estado.salvo ? `Suas mudanças ficam salvas só neste navegador, por ${DIAS_GUARDADOS} dias. Para continuar depois, escolha o mesmo arquivo.`
+      : "Este navegador não deixou salvar as mudanças: baixe os arquivos antes de fechar a página.";
   }
 
   // ---------- Faixa de situação: o que falta para o TXT, sempre à vista ----------
@@ -1261,7 +1273,7 @@
         el("li", { textContent: `Confirmar com ela se entraram ${b.resumo}.` }),
         el("li", { textContent: "Se quiser, mandar junto o resumo do passo 6." }))]
       : qual === "mes" ? [el("p", {}, el("strong", { textContent: `${b.nome} foi baixado antes de você mudar o mês.` }), " Se era para este fechamento, está desatualizado: não use e baixe de novo.")]
-      : qual === "outra" ? [el("p", { textContent: `O TXT que você baixou antes, ${b.nome}, é de outra conferência. O desta ainda não foi baixado.` })]
+      : qual === "outra" ? [el("p", { textContent: `O TXT que você baixou antes, ${b.nome}, é de outra conferência. Para esta, use Baixar TXT.` })]
       : [el("p", {}, el("strong", { textContent: "Você mudou algo depois de baixar o TXT." }), ` O arquivo baixado antes, ${b.nome}, está desatualizado: não use. `, conteudo === null ? "Resolva o que falta e baixe de novo." : "Baixe de novo.")]));
     desenhaResumo(); // depende do TXT e do extrato, que passam sempre por aqui
   }
@@ -1300,7 +1312,7 @@
 
   function desenhaDocs() {
     const antes = $("lista-docs").querySelectorAll("tbody tr").length, corpo = el("tbody"), mais = botao("", () => mostra(corpo.children.length + POR_VEZ));
-    const lista = estado.resultado.registros.filter(doFiltro);
+    const lista = estado.resultado.registros.filter(doFiltro), emFoco = document.activeElement.closest("#lista-docs [data-doc]");
     const linha = r => {
       const escolha = el("select", { "aria-label": `Documento da linha ${r.linha}, ${r.fornecedor || "sem fornecedor"}` }, ...opcoesDeDoc(F.nomeDoc("")));
       const tr = el("tr", { "data-doc": r.linha }, el("td", { class: "num", textContent: r.linha }), el("td", { textContent: r.data ? R.texto(r.data) : r.dataTexto }),
@@ -1311,8 +1323,7 @@
       escolha.addEventListener("change", () => {
         const tipo = escolha.value;
         // A linha continua na lista mesmo que saia do filtro, para não fugir de quem está marcando
-        if (marcaDocs([r.linha], tipo)) { const s = document.querySelector(`[data-doc="${r.linha}"] select`); if (s) s.focus(); }
-        else tr.classList.toggle("falta", tipo === "falta");
+        if (!marcaDocs([r.linha], tipo)) tr.classList.toggle("falta", tipo === "falta");
       });
       return tr;
     };
@@ -1327,6 +1338,8 @@
     $("lista-docs").replaceChildren(...(lista.length ? [papeis(el("div", { class: "rolagem", role: "region", tabindex: "0", "aria-label": "Documento de cada pagamento" }, el("table", {},
       el("thead", {}, el("tr", {}, ...["Linha", "Data", "Fornecedor", "Valor (R$)", "Histórico", "Documento"].map((t, k) => el("th", { scope: "col", class: k === 0 || k === 3 ? "num" : "", textContent: t })))), corpo))), mais]
       : [el("p", { class: "nota", textContent: estado.filtroDocs === "falta" ? "Nenhum lançamento marcado como falta." : estado.filtroDocs === "sem" ? "Todos os lançamentos foram marcados." : "Nenhum lançamento nesta planilha." })]));
+    const volta = emFoco && document.querySelector(`[data-doc="${emFoco.dataset.doc}"] select`);
+    if (volta) volta.focus({ preventScroll: true });
     contaDocsNaTela();
   }
 
@@ -1372,11 +1385,12 @@
     guardaTrabalho();
     travaPassos();
     desenhaRetomada();
-    $("corrigida").hidden = estado.exemplo || !estado.resultado.problemas.length || naoSalvo();
+    desenhaOndeSalva();
   }
 
   $("aplicar-grupo").addEventListener("click", async () => {
     const tipo = $("doc-grupo").value;
+    $("erro-grupo").textContent = tipo ? "" : "Escolha o documento.";
     if (!tipo) { $("doc-grupo").focus(); return; }
     if (sincroniza()) return;
     const visto = estado.resultado, docs = estado.docs, linhas = visto.registros.map(r => r.linha).filter(n => !docs.has(n));
@@ -1390,6 +1404,7 @@
     desenhaDocs();
     $("desfaz-docs").focus();
   });
+  $("doc-grupo").addEventListener("change", () => { $("erro-grupo").textContent = ""; });
   $("desfaz-docs").addEventListener("click", () => {
     if (sincroniza() || !docsAntes) return;
     gravaDocs(docsAntes);
@@ -1402,7 +1417,7 @@
   function dadosDoFechamento() {
     const { resultado: res, docs, contas, nomeEmpresa: empresa, arquivo, abas, aba, extrato, comparacao, txtBaixado } = estado;
     return { res, docs, contas, empresa, arquivo, aba: abas.length > 1 ? abas[aba].nome : "", dia: new Date().toLocaleDateString("pt-BR"),
-      txt: txtBaixado && txtBaixado.conteudo === R.geraTxt(res).conteudo ? txtBaixado.nome : "", extrato: extrato && { arquivo: extrato.arquivo, comparacao } };
+      txt: txtBaixado && txtBaixado.conteudo === R.geraTxt(res).conteudo ? txtBaixado.nome : "", extrato: extrato && { arquivo: extrato.arquivo, cartoes: extrato.cartoes, comparacao } };
   }
   function desenhaResumo() {
     $("previa-resumo").replaceChildren(...F.resumo(dadosDoFechamento()).flatMap(([r, t]) => [el("dt", { textContent: r }), el("dd", { textContent: t })]));
@@ -1465,5 +1480,5 @@
   if (!empresaAtiva() && estado.empresas.length) estado.ativa = estado.empresas[0].nome;
   desenhaPassos();
   avisaDanificados();
-  if (leSalvo(CHAVE_TRABALHOS)) alteraTrabalhos(() => {}); // apaga de vez o que passou do prazo
+  if (leSalvo(CHAVE_TRABALHOS) || leSalvo(CHAVE_DOCS)) alteraTrabalhos(() => {}); // apaga de vez o que passou do prazo
 })();

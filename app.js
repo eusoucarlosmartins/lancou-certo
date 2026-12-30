@@ -707,8 +707,14 @@
         (mudancas.length ? " O arquivo já sai com o que você corrigiu aqui." : "") +
         (avisos ? ` Há ${R.plural(avisos, "aviso não resolvido", "avisos não resolvidos")}.` : "") })]));
     $("baixar-txt").disabled = conteudo === null;
+    if (conteudo !== null) $("txt-situacao").append(...R.sequenciasNoTxt(estado.resultado).map(s => el("div", { class: "nota nota-aviso" },
+      el("p", {}, el("strong", { textContent: `${s.titulo}${s.marcada ? " (você marcou como certo)" : ""}.` }), " O mesmo histórico vai para o TXT nestas contas:"),
+      el("ul", {}, ...s.contas.map(c => el("li", { textContent: c }))),
+      el("p", { textContent: s.marcada ? "Se não for isso, use Desfazer em O que você mudou e corrija a conta." : "Se não for isso, corrija a conta no aviso do resultado." }))));
   }
-  $("baixar-txt").addEventListener("click", () => {
+  $("baixar-txt").addEventListener("click", async () => {
+    const suspeitas = R.sequenciasNoTxt(estado.resultado);
+    if (suspeitas.length && !(await confirma(`${suspeitas.map(s => `${s.titulo}. ${s.contas.join("; ")}.`).join(" ")} Confirmou essas contas com a contabilidade?`, "Baixar mesmo assim"))) return;
     const { conteudo } = R.geraTxt(estado.resultado);
     if (conteudo !== null) baixa(semExtensao(estado.arquivo) + ".txt", conteudo, "text/plain");
   });

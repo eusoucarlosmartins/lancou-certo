@@ -802,6 +802,19 @@
     return { motivos, conteudo: linhas.join("\r\n") + "\r\n\r\n" };
   }
 
+  /** Sequências suspeitas que vão para o TXT, mesmo as marcadas como certas: conta que existe no plano não dá erro. */
+  function sequenciasNoTxt(res) {
+    const marcadas = (res.aceitos || []).map(a => a.problema);
+    return [...res.problemas, ...marcadas].filter(p => p.tipo === "sequencia").map(p => {
+      const porConta = new Map();
+      for (const i of p.itens) porConta.set(i.conta, [...(porConta.get(i.conta) || []), i]);
+      return {
+        titulo: p.titulo, marcada: marcadas.includes(p),
+        contas: [...porConta].map(([conta, itens]) => `${conta ? `${conta} ${itens[0].contaNome}`.trim() : "sem conta"}: ${plural(itens.length, "lançamento", "lançamentos")}`)
+      };
+    });
+  }
+
   // ---------- Cópia dos planos (JSON) ----------
 
   /** Aceita só o que conhece; devolve lista de empresas limpa ou lança erro em português. */
@@ -838,6 +851,6 @@
     CAMPOS, MODELO_DA_CASA, texto, inteiro, normal, dataDoExcel, leData, leValor, formataReais, decodifica, leCsv, leArquivo,
     lePlano, achaCabecalho, sugereColunas, assinatura, letraColuna, validaMapa, limpa, confere, plural,
     celulaCsv, relatorioCsv, geraTxt, validaEmpresas, aproveitaEmpresas, naoConferidos, SEM_TOTALIZADORAS, compacta, expande,
-    chaveAviso, confereCorrigida, buscaContas, planilhaCorrigida, mudancasCsv
+    chaveAviso, confereCorrigida, buscaContas, planilhaCorrigida, mudancasCsv, sequenciasNoTxt
   };
 });
